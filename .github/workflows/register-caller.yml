@@ -1,0 +1,80 @@
+name: Register caller
+
+on:
+  issues:
+    types: [opened, edited, reopened]
+  workflow_dispatch:
+    inputs:
+      caller_id:
+        description: Caller ID（小寫英數與 -，3~40 字元）
+        required: true
+      description:
+        description: 用途說明
+        required: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  # 同一時間只處理一筆註冊，避免兩個 PR 同時改 callers.json 互相衝突
+  group: register-caller
+  cancel-in-progress: false
+
+jobs:
+  register:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.issue.labels.*.name, 'caller-registration')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Update callers.json
+        id: register
+        # 所有使用者輸入都透過 env 傳入，不直接內插到 shell，避免 script injection
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          CALLER_ID: ${{ inputs.caller_id }}
+          CALLER_DESCRIPTION: ${{ inputs.description }}
+          REQUESTER: ${{ github.event.issue.user.login || github.actor }}
+        run: node scripts/register-caller.js
+
+      - name: Create pull request
+        id: cpr
+        uses: peter-evans/create-pull-request@v7
+        with:
+          # 用 GITHUB_TOKEN 建的 PR 不會觸發其他 workflow；
+          # 想讓 PR 自動跑 CI，改用 GitHub App token 或 PAT（secrets.REGISTRY_BOT_TOKEN）
+          token: ${{ secrets.REGISTRY_BOT_TOKEN || github.token }}
+          branch: caller/${{ steps.register.outputs.caller_id }}
+          delete-branch: true
+          commit-message: "Register API caller: ${{ steps.register.outputs.caller_id }}"
+          title: "Register API caller: ${{ steps.register.outputs.caller_id }}"
+          body: |
+            新增 API caller `${{ steps.register.outputs.caller_id }}`。
+            ${{ github.event.issue.number && format('Closes #{0}', github.event.issue.number) || '' }}
+
+            Merge 後會自動部署，Lambda 的 `ALLOWED_CALLERS` 環境變數會包含這個 caller。
+          labels: caller-registration
+
+      - name: Comment on issue (success)
+        if: github.event_name == 'issues' && steps.cpr.outputs.pull-request-url
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ steps.cpr.outputs.pull-request-url }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body "已建立 PR：$PR_URL，等待 reviewer 核准後就會生效。"
+
+      - name: Comment on issue (failure)
+        if: failure() && github.event_name == 'issues'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ERROR: ${{ steps.register.outputs.error }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" \
+            --body "註冊失敗：${ERROR:-請查看 workflow log}。修改 issue 內容後會自動重試。"

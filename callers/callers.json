@@ -1,0 +1,10 @@
+{
+  "callers": [
+    {
+      "id": "example-service",
+      "owner": "hjoruhjoru",
+      "description": "Sample caller",
+      "registeredAt": "2026-12-05"
+    }
+  ]
+}
