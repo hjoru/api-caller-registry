@@ -1,3 +1,8 @@
-node_modules/
-.serverless/
+build/
+cdk.out/
+.venv/
+__pycache__/
+.pytest_cache/
+keys/
+*.pem
 .DS_Store

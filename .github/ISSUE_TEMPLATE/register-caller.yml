@@ -1,13 +1,21 @@
 name: Register API caller
-description: 申請成為 API caller，送出後會自動開 PR
+description: 申請成為 API caller 或更換 public key，送出後會自動開 PR
 title: "[caller] "
 labels: ["caller-registration"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        先在本機產生 key pair（private key 自己保管，**不要**貼到這裡）：
+        ```
+        python scripts/caller_token.py keygen --out-dir ./keys
+        ```
+        之後用同一個 Caller ID 再開一次 issue 即可更換 public key（只限原申請人）。
   - type: input
     id: caller_id
     attributes:
       label: Caller ID
-      description: 呼叫 API 時放在 `x-caller-id` header 的值。小寫英數與 `-`，3~40 字元。
+      description: JWT 的 `iss` / `sub`。小寫英數與 `-`，3~40 字元。
       placeholder: my-service
     validations:
       required: true
@@ -16,3 +24,15 @@ body:
     attributes:
       label: Description
       description: 用途說明（選填）
+  - type: textarea
+    id: public_key
+    attributes:
+      label: Public Key
+      description: PEM 格式 public key（EC P-256/P-384、RSA >= 2048 或 Ed25519）
+      render: text
+      placeholder: |
+        -----BEGIN PUBLIC KEY-----
+        ...
+        -----END PUBLIC KEY-----
+    validations:
+      required: true

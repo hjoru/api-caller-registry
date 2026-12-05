@@ -8,6 +8,9 @@ on:
       caller_id:
         description: Caller ID（小寫英數與 -，3~40 字元）
         required: true
+      public_key:
+        description: PEM public key
+        required: true
       description:
         description: 用途說明
         required: false
@@ -29,9 +32,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-python@v5
         with:
-          node-version: 20
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: src/requirements.txt
+
+      - run: pip install -r src/requirements.txt
 
       - name: Update callers.json
         id: register
@@ -39,9 +46,10 @@ jobs:
         env:
           ISSUE_BODY: ${{ github.event.issue.body }}
           CALLER_ID: ${{ inputs.caller_id }}
+          CALLER_PUBLIC_KEY: ${{ inputs.public_key }}
           CALLER_DESCRIPTION: ${{ inputs.description }}
           REQUESTER: ${{ github.event.issue.user.login || github.actor }}
-        run: node scripts/register-caller.js
+        run: python scripts/register_caller.py
 
       - name: Create pull request
         id: cpr
@@ -52,13 +60,14 @@ jobs:
           token: ${{ secrets.REGISTRY_BOT_TOKEN || github.token }}
           branch: caller/${{ steps.register.outputs.caller_id }}
           delete-branch: true
-          commit-message: "Register API caller: ${{ steps.register.outputs.caller_id }}"
-          title: "Register API caller: ${{ steps.register.outputs.caller_id }}"
+          add-paths: callers/callers.json
+          commit-message: "Caller ${{ steps.register.outputs.action }}: ${{ steps.register.outputs.caller_id }}"
+          title: "Caller ${{ steps.register.outputs.action }}: ${{ steps.register.outputs.caller_id }}"
           body: |
-            新增 API caller `${{ steps.register.outputs.caller_id }}`。
+            `${{ steps.register.outputs.caller_id }}` ${{ steps.register.outputs.action == 'rotated' && '更換 public key' || '新註冊為 API caller' }}。
             ${{ github.event.issue.number && format('Closes #{0}', github.event.issue.number) || '' }}
 
-            Merge 後會自動部署，Lambda 的 `ALLOWED_CALLERS` 環境變數會包含這個 caller。
+            Merge 後會自動部署：caller id 加入 Lambda 的 `ALLOWED_CALLERS`，public key 打包進 Lambda 用來驗 JWT。
           labels: caller-registration
 
       - name: Comment on issue (success)

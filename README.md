@@ -1,64 +1,106 @@
 # api-caller-registry
 
-透過 GitHub Actions 自助註冊 API caller，自動發 PR 修改 infra；Lambda 依環境變數 `ALLOWED_CALLERS` 判斷是否放行，未註冊的 caller 直接回 `403`。
+透過 GitHub Actions 自助註冊 API caller，自動發 PR 修改 infra。Caller 用自己的 private key 簽 JWT 呼叫 API；Lambda 用註冊的 public key 驗證 JWT，再依環境變數 `ALLOWED_CALLERS` 判斷是否放行，未註冊就回 `403`。
+
+全部用 Python：Lambda (Python 3.12)、GitHub Action 腳本、infra (AWS CDK Python)。
 
 ## Flow
 
 ```
-User 開 issue（Register API caller 表單）或手動觸發 workflow_dispatch
+Caller 在本機產生 key pair（private key 不離開本機）
         │
         ▼
-register-caller.yml ── 驗證 caller id（格式 / 重複 / 4KB 上限）
+開 issue（Register API caller 表單：Caller ID + Public Key）
+或手動觸發 workflow_dispatch
+        │
+        ▼
+register-caller.yml ── 驗證 caller id、public key（型別/強度）、owner、4KB 上限
         │               └─ 失敗 → 在 issue 留言說明原因
         ▼
-更新 callers/callers.json → peter-evans/create-pull-request 開 PR
+更新 callers/callers.json → 開 PR
         │
         ▼
 Reviewer 核准並 merge 到 main
         │
         ▼
-deploy.yml ── serverless deploy（OIDC）
-        │       └─ scripts/load-callers.js 把 callers.json 轉成 ALLOWED_CALLERS
+deploy.yml ── build_lambda.py 打包（含 callers.json 與 public keys）
+        │      └─ cdk deploy：ALLOWED_CALLERS = callers.json 中所有 id
         ▼
-Lambda：x-caller-id 在 ALLOWED_CALLERS → 200，否則 → 403
+Lambda 驗證 JWT
 ```
 
-## 呼叫方式
+## JWT 規格
+
+| 欄位 | 值 |
+|---|---|
+| `alg` | 必須符合註冊的 key：`ES256` / `ES384`（EC）、`RS256`（RSA）、`EdDSA`（Ed25519） |
+| `iss` | caller id |
+| `sub` | caller id（必須等於 `iss`） |
+| `aud` | `api-caller-registry` |
+| `iat` / `exp` | 必填，有效期最長 3600 秒 |
+
+Lambda 的判斷順序：
+
+1. 沒有 `Authorization: Bearer <jwt>`，或 token 格式錯誤 → `401`
+2. `iss` 不在 `ALLOWED_CALLERS` → `403`
+3. 用該 caller 註冊的 public key 驗簽章、`aud`、`exp`、`sub` 等 → 失敗回 `401`
+4. 通過 → `200`；handler 可以拿到已驗證的 claims 與 caller 資訊（id、owner）
+
+驗簽只接受由註冊 key 推導出的 algorithm，不信任 token header 的 `alg`，避免 algorithm confusion。
+
+## Caller 使用方式
 
 ```bash
-curl -H "x-caller-id: my-service" https://<api-id>.execute-api.<region>.amazonaws.com/hello
+pip install -r src/requirements.txt
+
+# 1. 產生 key pair，把 keys/public.pem 的內容貼到註冊 issue
+python scripts/caller_token.py keygen --out-dir ./keys
+
+# 2. PR merge、部署完成後，簽 token 呼叫 API
+TOKEN=$(python scripts/caller_token.py sign --caller-id my-service --key ./keys/private.pem --ttl 300)
+curl -H "Authorization: Bearer $TOKEN" https://<api-id>.execute-api.<region>.amazonaws.com/hello
 ```
+
+**更換 key**：用同一個 Caller ID 再開一次 issue，貼上新的 public key。只有原申請人可以換。
+
+**移除 caller**：發 PR 刪掉 `callers.json` 裡對應的項目，merge 後就會重新部署。
 
 ## 目錄
 
 | 路徑 | 用途 |
 |---|---|
-| `callers/callers.json` | caller 清單（source of truth） |
-| `scripts/register-caller.js` | Action 用來新增 caller |
-| `scripts/load-callers.js` | serverless.yml 讀取 callers 產生 env |
-| `src/handler.js` | Lambda，檢查 `x-caller-id` |
+| `callers/callers.json` | caller 清單與 public key（source of truth） |
+| `src/caller_registry/handler.py` | Lambda：JWT 驗證與授權 |
+| `src/caller_registry/registry.py` | callers.json 讀寫與驗證（共用） |
+| `scripts/register_caller.py` | Action 用來新增 caller 或換 key |
+| `scripts/caller_token.py` | caller 用來產生 key pair、簽 JWT |
+| `scripts/build_lambda.py` | 打包 Lambda（含 Linux 版 cryptography wheel） |
+| `infra/` | AWS CDK (Python)：Lambda + HTTP API |
 | `.github/workflows/` | register / CI / deploy |
 
 ## 初次設定
 
-1. Settings → Actions → General → 勾選 **Allow GitHub Actions to create and approve pull requests**。
+1. Settings → Actions → General：勾選 **Allow GitHub Actions to create and approve pull requests**。
 2. 建立 label `caller-registration`。
-3. AWS 建立給 GitHub OIDC assume 的 IAM role，填到 repo variable `AWS_DEPLOY_ROLE_ARN`（可選 `AWS_REGION`，預設 `ap-northeast-1`）。
-4. 建立 `production` environment（可加 required reviewers）。
-5. （建議）用 GitHub App token 或 PAT 設定 secret `REGISTRY_BOT_TOKEN`：用預設 `GITHUB_TOKEN` 開的 PR 不會觸發 CI。
-6. 用 branch protection 要求 `main` 的 PR 必須經過 review，這一步才是真正的核准關卡。
+3. 在目標帳號與 region 執行一次 `cdk bootstrap`。
+4. 建立給 GitHub OIDC assume 的 IAM role（要能 assume CDK bootstrap 建立的 roles），填到 repo variable `AWS_DEPLOY_ROLE_ARN`。可另外設定 `AWS_REGION`，預設是 `ap-northeast-1`。
+5. 建立 `production` environment，可以加 required reviewers。
+6. （建議）用 GitHub App token 或 PAT 設定 secret `REGISTRY_BOT_TOKEN`。用預設 `GITHUB_TOKEN` 開的 PR 不會觸發 CI。
+7. 為 `main` 開 branch protection，要求 PR 經過 review，這一步才是真正的核准關卡。
 
 ## 注意事項
 
-- **`x-caller-id` 只是識別，不是驗證**：任何人知道別人的 caller id 就能冒用。正式環境應搭配 API key、IAM auth 或 JWT authorizer，再用本機制做授權白名單。
-- Lambda 所有環境變數合計上限 4KB，`validateCallers` 會在 3500 bytes 時擋下。caller 數量變多時，改存 SSM Parameter Store / DynamoDB。
-- 移除 caller：發 PR 刪掉 `callers.json` 對應項目，merge 後重新部署即生效。
+- Lambda 所有環境變數合計上限 4KB。`ALLOWED_CALLERS` 只放 id，validate 會在超過 3500 bytes 時擋下；public key 是打包在程式碼裡，不佔 env。caller 很多時可以改存 SSM Parameter Store 或 DynamoDB。
+- Token 在有效期內可以重複使用。caller 應該簽短效 token（預設 300 秒）；需要防 replay 的話可以再加 `jti` 檢查。
+- `403` 跟 `401` 的差別會讓外部知道某個 `iss` 有沒有註冊。caller id 本來就公開在 repo 裡，所以這裡不視為問題。
 
-## 本地
+## 本地開發
 
 ```bash
-npm ci
-npm test
-npm run validate
-npx serverless deploy --stage dev
+python3.12 -m venv .venv && . .venv/bin/activate
+pip install -r requirements-dev.txt
+pytest -q
+python scripts/build_lambda.py
+npx aws-cdk@2.1032.0 synth
+npx aws-cdk@2.1032.0 deploy --context stage=dev
 ```
