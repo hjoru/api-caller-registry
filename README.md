@@ -82,8 +82,19 @@ curl -H "Authorization: Bearer $TOKEN" https://<api-id>.execute-api.<region>.ama
 
 1. Settings → Actions → General：勾選 **Allow GitHub Actions to create and approve pull requests**。
 2. 建立 label `caller-registration`。
-3. 在目標帳號與 region 執行一次 `cdk bootstrap`。
-4. 建立給 GitHub OIDC assume 的 IAM role（要能 assume CDK bootstrap 建立的 roles），填到 repo variable `AWS_DEPLOY_ROLE_ARN`。可另外設定 `AWS_REGION`，預設是 `ap-northeast-1`。
+3. 建立 CloudFormation 執行用的限縮權限 policy，再用它做 CDK bootstrap（不給 CloudFormation AdministratorAccess）：
+   ```bash
+   ACCT=<account id>; REGION=ap-northeast-1
+   sed -e "s/ACCOUNT_ID/${ACCT}/g" -e "s/REGION/${REGION}/g" infra/cfn-exec-policy.json > /tmp/cfn-exec.json
+   aws iam create-policy --policy-name api-caller-registry-cfn-exec --policy-document file:///tmp/cfn-exec.json
+   npx aws-cdk@2.1032.0 bootstrap aws://${ACCT}/${REGION} \
+     --cloudformation-execution-policies arn:aws:iam::${ACCT}:policy/api-caller-registry-cfn-exec
+   ```
+   stack 之後要用到新的 AWS 服務時，記得一起更新 `infra/cfn-exec-policy.json` 和 IAM 裡的 policy version。
+4. 建立 GitHub OIDC provider，以及 deploy role `GitHubActions-api-caller-registry-deploy`：
+   - trust：`token.actions.githubusercontent.com`，`sub` = `repo:hjoru/api-caller-registry:environment:production`
+   - 權限：只能 `sts:AssumeRole` / `sts:TagSession` 到 `cdk-hnb659fds-{deploy,file-publishing,image-publishing,lookup}-role-<account>-*`
+   - 把 role ARN 設成 repo variable `AWS_DEPLOY_ROLE_ARN`（可選 `AWS_REGION`，預設 `ap-northeast-1`）
 5. 建立 `production` environment，可以加 required reviewers。
 6. （建議）用 GitHub App token 或 PAT 設定 secret `REGISTRY_BOT_TOKEN`。用預設 `GITHUB_TOKEN` 開的 PR 不會觸發 CI。
 7. 為 `main` 開 branch protection，要求 PR 經過 review，這一步才是真正的核准關卡。
