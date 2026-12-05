@@ -92,7 +92,7 @@ curl -H "Authorization: Bearer $TOKEN" https://<api-id>.execute-api.<region>.ama
    ```
    stack 之後要用到新的 AWS 服務時，記得一起更新 `infra/cfn-exec-policy.json` 和 IAM 裡的 policy version。
 4. 建立 GitHub OIDC provider，以及 deploy role `GitHubActions-api-caller-registry-deploy`：
-   - trust：`token.actions.githubusercontent.com`，`sub` = `repo:hjoru/api-caller-registry:environment:production`
+   - trust：`token.actions.githubusercontent.com`，`sub` = `repo:hjoru@40157987/api-caller-registry@1484830373:environment:production`（新 repo 預設用帶 owner/repo ID 的 immutable subject，可用 `gh api repos/<owner>/<repo>/actions/oidc/customization/sub` 查 prefix）
    - 權限：只能 `sts:AssumeRole` / `sts:TagSession` 到 `cdk-hnb659fds-{deploy,file-publishing,image-publishing,lookup}-role-<account>-*`
    - 把 role ARN 設成 repo variable `AWS_DEPLOY_ROLE_ARN`（可選 `AWS_REGION`，預設 `ap-northeast-1`）
 5. 建立 `production` environment，可以加 required reviewers。
