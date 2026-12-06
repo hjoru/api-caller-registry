@@ -1,6 +1,10 @@
 # api-caller-registry
 
-讓其他服務自助申請呼叫這支 API：開一張 issue 申請，AI 會自動修改設定並開 PR，值班人員審核 merge 後就完成註冊並自動部署。
+讓其他服務自助申請呼叫這支 API。
+
+**用 issue 申請 → AI 改設定並開 PR → 值班人員 review、merge → 自動部署 → AI 更新文件並通知申請人。**
+
+AI 只負責修改 `callers.json` 和寫文件，產出都要先通過腳本檢查。AI 只會開 PR，不會 merge；能不能部署，由 review 的人決定。
 
 ## 運作流程
 
