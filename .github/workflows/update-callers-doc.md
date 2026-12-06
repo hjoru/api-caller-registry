@@ -46,7 +46,7 @@ safe-outputs:
       permissions:
         contents: write
         issues: write
-        pull-requests: read
+        pull-requests: write   # 找不到 issue 時改在 PR 留言
       inputs:
         doc:
           description: 完整的 docs/CALLERS.md Markdown 內容
@@ -102,12 +102,13 @@ safe-outputs:
               id="$(jq -r .id <<<"$c")"
               owner="$(jq -r .owner <<<"$c")"
               body="@${owner} caller \`${id}\` 已完成註冊並部署，已列在 [docs/CALLERS.md](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/main/docs/CALLERS.md)，聯絡窗口為 @${owner}。API 管理員會另外聯絡你設定 public key。"
-              issue="$(gh pr list --repo "$GITHUB_REPOSITORY" --state merged --head "caller/${id}" --json closingIssuesReferences \
-                --jq '[.[].closingIssuesReferences[].number][0] // empty')"
+              # PR merge 後 closingIssuesReferences 會變成空的，所以從 PR 說明的「Closes #N」取 issue 編號
+              pr_json="$(gh pr list --repo "$GITHUB_REPOSITORY" --state merged --head "caller/${id}" --json number,body --jq '.[0] // {}')"
+              issue="$(jq -r '(.body // "") | capture("Closes #(?<n>[0-9]+)").n // empty' <<<"$pr_json")"
+              pr="$(jq -r '.number // empty' <<<"$pr_json")"
               if [ -n "$issue" ]; then
                 gh issue comment "$issue" --repo "$GITHUB_REPOSITORY" --body "$body"
               else
-                pr="$(gh pr list --repo "$GITHUB_REPOSITORY" --state merged --head "caller/${id}" --json number --jq '.[0].number // empty')"
                 if [ -n "$pr" ]; then
                   gh pr comment "$pr" --repo "$GITHUB_REPOSITORY" --body "$body"
                 else
