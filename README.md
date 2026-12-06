@@ -63,6 +63,11 @@ curl -H "Authorization: Bearer <jwt>" https://zp67kqnsp3.execute-api.ap-northeas
 - 產出一律由腳本檢查：`callers.json` 只能新增剛好一筆、不能動既有資料；`CALLERS.md` 必須與 `callers.json` 逐行一致。不通過就不寫檔、不開 PR。
 - 只有對 repo 有 write 權限的人開的 issue 才會觸發註冊。
 
+**架構**：註冊流程（AI、PR、值班、文件、通知）與部署方式分開，兩者只透過 `callers/callers.json` 銜接。
+
+- 通用設定（時區、部署目標的說明文字）在 `registry.config.json`。
+- 部署方式在 `adapters/`，目前是 [AWS Lambda adapter](adapters/aws-lambda/README.md)。換成其他 infra 時，替換 adapter 目錄與 `.github/workflows/adapter.yml` 即可。
+
 **修改 AI 的行為**：prompt 就是 `.github/workflows/register-caller.md` 和 `update-callers-doc.md` 的內文。只改內文不用重新編譯；改了 frontmatter 要執行 `gh aw compile`，並把 `.md` 和 `.lock.yml` 一起 commit。
 
 **移除 caller**：發 PR 刪掉 `callers/callers.json` 裡的項目，merge 後自動部署。
@@ -70,8 +75,8 @@ curl -H "Authorization: Bearer <jwt>" https://zp67kqnsp3.execute-api.ap-northeas
 **初次設定**
 
 1. Settings → Actions → General：勾選 **Allow GitHub Actions to create and approve pull requests**；建立 label `caller-registration`。
-2. 用 AWS CLI 建立 Terraform state bucket（名稱寫在 `infra/*/versions.tf`），再到 `infra/bootstrap` 執行 `terraform init && terraform apply`。
-3. 把 output 的 `deploy_role_arn` 設成 repo variable `AWS_DEPLOY_ROLE_ARN`，建立 `production` environment。
+2. 修改 `registry.config.json` 的時區。
+3. 依 [adapter 的說明](adapters/aws-lambda/README.md#初次設定) 設定雲端環境與 repo variables。
 4. 設定 repo secret `GEMINI_API_KEY`（[Google AI Studio](https://aistudio.google.com/apikey) 申請）。改 gh aw workflow 需要安裝 `gh extension install github/gh-aw --pin v1.2.2`。
 5. 維護 [docs/ON_CALL.md](docs/ON_CALL.md) 的值班班表。
 

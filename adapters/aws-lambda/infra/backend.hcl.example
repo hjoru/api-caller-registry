@@ -1,0 +1,4 @@
+# 本機執行 terraform init 用：複製成 backend.hcl（已 gitignore）後填入自己的值
+#   terraform -chdir=adapters/aws-lambda/infra/bootstrap init -backend-config=../backend.hcl
+bucket = "api-caller-registry-tfstate-<AWS account id>"
+region = "ap-northeast-1"

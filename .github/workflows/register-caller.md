@@ -37,10 +37,8 @@ steps:
       ISSUE_BODY: ${{ github.event.issue.body }}
       REQUESTER: ${{ github.event.issue.user.login }}
       ISSUE_CREATED_AT: ${{ github.event.issue.created_at }}
-    run: |
-      pip install -r src/requirements.txt
-      export REG_DATE="$(TZ=Asia/Taipei date -d "$ISSUE_CREATED_AT" +%F)"
-      python scripts/register_caller.py prompt --out build/register-request.txt
+    # 註冊日期是 issue 建立時間在 registry.config.json 時區的日期
+    run: python scripts/register_caller.py prompt --out build/register-request.txt
 
 safe-outputs:
   # Gemini engine 的 AI 威脅偵測會改用 Copilot（本 repo 沒有），所以關掉，
@@ -68,8 +66,6 @@ safe-outputs:
         - uses: actions/setup-python@v7.1.0
           with:
             python-version: "3.12"
-        - run: pip install -r src/requirements.txt
-
         - name: Validate AI output and update callers.json
           id: register
           env:
@@ -77,9 +73,12 @@ safe-outputs:
             REQUESTER: ${{ github.event.issue.user.login }}
             ISSUE_CREATED_AT: ${{ github.event.issue.created_at }}
           run: |
-            export REG_DATE="$(TZ=Asia/Taipei date -d "$ISSUE_CREATED_AT" +%F)"
             python scripts/agent_output.py "$GH_AW_AGENT_OUTPUT" submit_registration response --out build/register-response.json
             python scripts/register_caller.py apply build/register-response.json
+
+        - name: Read registry config
+          id: cfg
+          run: python scripts/registry_config.py
 
         - name: Find on-call reviewer
           id: oncall
@@ -101,7 +100,7 @@ safe-outputs:
               新增 API caller `${{ steps.register.outputs.caller_id }}`。
               Closes #${{ github.event.issue.number }}
 
-              Merge 後會自動部署，caller id 會加入 Lambda 的 `ALLOWED_CALLERS`。
+              Merge 後會自動部署，caller id 會加入 ${{ steps.cfg.outputs.deploy_target }}。
 
               ${{ steps.oncall.outputs.login && format('本週值班人員：@{0}，請協助 review。', steps.oncall.outputs.login) || '⚠️ docs/ON_CALL.md 找不到本週值班人員。' }}
             labels: caller-registration

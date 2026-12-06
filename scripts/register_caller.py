@@ -10,13 +10,14 @@ AI 只負責解讀申請與產出內容；以下都由本腳本強制檢查，�
   - registeredAt 必須是 REG_DATE；不能有額外欄位（例如 public_key）
   - description 單行、最多 200 字元
 
-Public key 不在這裡處理：PR merge、部署完成後，由管理員用 scripts/set_caller_key.py 設定。
+Key 不在這裡處理：PR merge、部署完成後，由管理員依 adapter 的說明設定。
 
 環境變數（一律從 env 讀，避免 workflow 中的 script injection）：
   ISSUE_BODY                        issue form 內容（issue 觸發）
   CALLER_ID / CALLER_DESCRIPTION    workflow_dispatch 觸發
   REQUESTER                         申請人 GitHub 帳號
-  REG_DATE                          註冊日期 YYYY-MM-DD（prompt 與 apply 要用同一個值）
+  ISSUE_CREATED_AT                  issue 建立時間；註冊日期取它在 registry.config.json 時區的日期
+  REG_DATE                          直接指定註冊日期 YYYY-MM-DD（優先於 ISSUE_CREATED_AT，測試用）
 輸出到 $GITHUB_OUTPUT：caller_id、error
 """
 from __future__ import annotations
@@ -27,11 +28,10 @@ import os
 import re
 import sys
 import unicodedata
-from datetime import date
 from pathlib import Path
 
-import _path  # noqa: F401
-from caller_registry.registry import CALLER_ID_PATTERN, load_callers, save_callers, validate_callers
+import registry_config
+from callers import CALLER_ID_PATTERN, load_callers, save_callers, validate_callers
 
 ALLOWED_KEYS = {"id", "owner", "description", "registeredAt"}
 MAX_DESCRIPTION = 200
@@ -78,7 +78,12 @@ def request_text() -> str:
 
 
 def reg_date() -> str:
-    return os.environ.get("REG_DATE") or date.today().isoformat()
+    """prompt 與 apply 必須得到同一個日期，所以用 issue 建立時間，而不是執行當下。"""
+    if os.environ.get("REG_DATE"):
+        return os.environ["REG_DATE"]
+    if os.environ.get("ISSUE_CREATED_AT"):
+        return registry_config.local_date(os.environ["ISSUE_CREATED_AT"]).isoformat()
+    return registry_config.today().isoformat()
 
 
 def requester() -> str:

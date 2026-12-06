@@ -9,10 +9,9 @@ terraform {
   }
 
   # state bucket 由 infra/bootstrap 管理；use_lockfile 用 S3 原生鎖，不需要 DynamoDB
+  # bucket 與 region 每個部署環境不同，init 時用 -backend-config 帶入（見 adapter README）
   backend "s3" {
-    bucket       = "api-caller-registry-tfstate-262969866776"
     key          = "app/prod/terraform.tfstate"
-    region       = "ap-northeast-1"
     encrypt      = true
     use_lockfile = true
   }
@@ -23,7 +22,7 @@ provider "aws" {
 
   default_tags {
     tags = {
-      managed-by = "api-caller-registry"
+      managed-by = var.name
       stage      = var.stage
     }
   }

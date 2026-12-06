@@ -1,5 +1,6 @@
 name: Deploy
 
+# 檢查 callers.json 後交給 adapter 部署。workflow 名稱「Deploy」被 update-callers-doc 監聽，不要改名。
 on:
   push:
     branches: [main]
@@ -10,7 +11,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  id-token: write   # OIDC 換 AWS 臨時憑證
+  id-token: write   # 給 adapter 用 OIDC 換雲端臨時憑證
   contents: read
 
 concurrency:
@@ -18,12 +19,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  test:
     runs-on: ubuntu-latest
-    environment: production
-    defaults:
-      run:
-        shell: bash
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v7.1.0
@@ -34,21 +31,10 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: python scripts/validate_callers.py
       - run: pytest -q
-      - run: python scripts/build_lambda.py
 
-      - uses: hashicorp/setup-terraform@v4.0.1
-        with:
-          terraform_version: 1.17.2
-          terraform_wrapper: false
-      - uses: aws-actions/configure-aws-credentials@v6.3.0
-        with:
-          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION || 'ap-northeast-1' }}
-
-      - run: terraform -chdir=infra/app init -input=false
-      - run: terraform -chdir=infra/app plan -input=false -out=tfplan
-      - run: terraform -chdir=infra/app apply -input=false tfplan
-      - name: Summary
-        run: |
-          echo "API URL: $(terraform -chdir=infra/app output -raw api_url)hello" >> "$GITHUB_STEP_SUMMARY"
-          echo "ALLOWED_CALLERS: $(terraform -chdir=infra/app output -raw allowed_callers)" >> "$GITHUB_STEP_SUMMARY"
+  adapter:
+    needs: test
+    uses: ./.github/workflows/adapter.yml
+    with:
+      deploy: true
+    secrets: inherit

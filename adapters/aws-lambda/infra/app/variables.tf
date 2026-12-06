@@ -1,6 +1,12 @@
 variable "region" {
-  type    = string
-  default = "ap-northeast-1"
+  description = "部署的 AWS region（Deploy workflow 由 repo variable AWS_REGION 帶入）"
+  type        = string
+}
+
+variable "name" {
+  description = "資源名稱前綴，必須與 infra/bootstrap 的 name 相同"
+  type        = string
+  default     = "api-caller-registry"
 }
 
 variable "stage" {
@@ -11,7 +17,13 @@ variable "stage" {
 variable "lambda_zip" {
   description = "scripts/build_lambda.py 產生的 zip"
   type        = string
-  default     = "../../build/lambda.zip"
+  default     = "../../../../build/lambda.zip"
+}
+
+variable "callers_file" {
+  description = "註冊流程維護的 caller 清單（相對於本目錄）"
+  type        = string
+  default     = "../../../../callers/callers.json"
 }
 
 variable "jwt_audience" {

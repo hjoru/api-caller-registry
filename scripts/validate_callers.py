@@ -1,8 +1,7 @@
-"""檢查 callers/callers.json 是否合法（CI 與部署前執行）。"""
+"""檢查 callers/callers.json 是否合法（CI 與部署前執行）。adapter 自己的限制由 adapter 另外檢查。"""
 import sys
 
-import _path  # noqa: F401
-from caller_registry.registry import load_callers, validate_callers
+from callers import load_callers, validate_callers
 
 errors = validate_callers(load_callers())
 if errors:

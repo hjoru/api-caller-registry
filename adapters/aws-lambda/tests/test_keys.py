@@ -1,23 +1,18 @@
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
-from caller_registry.registry import InvalidPublicKey, load_callers, parse_public_key, validate_callers
+from caller_registry.allowlist import check_lambda_limits, load_callers
+from caller_registry.keys import InvalidPublicKey, parse_public_key
 from conftest import public_pem
 
 
-def test_repo_callers_json_is_valid():
-    assert validate_callers(load_callers()) == []
+def test_repo_callers_json_fits_lambda_env():
+    assert check_lambda_limits(load_callers()) == []
 
 
-def test_validation_errors():
-    errors = validate_callers([
-        {"id": "ok-id", "owner": "a"},
-        {"id": "ok-id", "owner": "a"},
-        {"id": "Bad_ID", "owner": "a"},
-        {"id": "no-owner", "owner": ""},
-        {"id": "has-key", "owner": "a", "public_key": "x"},
-    ])
-    assert len(errors) == 4
+def test_lambda_env_limit():
+    callers = [{"id": f"svc-{i:036d}", "owner": "a"} for i in range(100)]
+    assert check_lambda_limits(callers)
 
 
 def test_parse_public_key_algorithms():

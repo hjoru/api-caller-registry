@@ -102,11 +102,25 @@ def test_model_date_and_mention_wrapping_are_ignored(env):
     assert env.doc_file.read_text() == expected()
 
 
-def test_prompt_matches_render_header():
-    """workflow 裡的 prompt 範例必須與 render() 的固定文字一致。"""
-    prompt = callers_doc.PROMPT_FILE.read_text()
+def test_prompt_contains_format_template(env, tmp_path):
+    """格式範本由 render() 用的同一份 header 產生，表格之前的固定文字必須一致。"""
+    out = tmp_path / "prompt.txt"
+    callers_doc.cmd_prompt(out, TODAY)
+    text = out.read_text()
     for line in callers_doc.render([], TODAY).splitlines()[:4]:
-        assert line in prompt
+        assert line in text
+    assert "<format>" in text and "<每個 caller 一列>" in text
+
+
+def test_prompt_rules_match_render():
+    """workflow prompt 裡的表格規則與 render() 一致。"""
+    prompt = callers_doc.PROMPT_FILE.read_text()
+    assert callers_doc.EMPTY_ROW in prompt
+
+
+def test_deploy_target_comes_from_config():
+    import registry_config
+    assert registry_config.load()["deploy_target"] in callers_doc.render([], TODAY)
 
 
 def test_nfkc_normalized_output_is_accepted(env):

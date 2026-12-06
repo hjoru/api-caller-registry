@@ -1,0 +1,6 @@
+# 複製成 terraform.tfvars（已 gitignore）後填入自己的值
+region              = "ap-northeast-1"
+state_bucket        = "api-caller-registry-tfstate-<AWS account id>"
+github_repository   = "<owner>/<repo>"
+github_oidc_subject = "repo:<owner>/<repo>:environment:production"
+# name              = "api-caller-registry"

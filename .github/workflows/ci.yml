@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -18,19 +21,14 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: python scripts/validate_callers.py
       - run: pytest -q
-      - run: python scripts/build_lambda.py
 
-  terraform:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: hashicorp/setup-terraform@v4.0.1
-        with:
-          terraform_version: 1.17.2
-      - run: terraform fmt -check -recursive infra
-      - name: Validate (不連 AWS、不讀 state)
-        run: |
-          for dir in infra/app infra/bootstrap; do
-            terraform -chdir=$dir init -backend=false -input=false
-            terraform -chdir=$dir validate
-          done
+  # adapter 自己的檢查（打包、Terraform 格式與語法），不連雲端
+  adapter:
+    # adapter.yml 的 deploy job 宣告了 id-token: write，呼叫端必須給得起，否則 workflow 無法啟動。
+    # deploy: false 時 deploy job 不會執行；雲端的 deploy role 也只信任 production environment。
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/adapter.yml
+    with:
+      deploy: false

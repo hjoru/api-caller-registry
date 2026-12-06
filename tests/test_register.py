@@ -174,3 +174,9 @@ def test_mention_wrapped_existing_entry_is_kept_verbatim(env):
     env.callers_file.write_text(json.dumps({"callers": [original]}))
     env.respond(ok([new_entry(), {**original, "description": "ask ``@bob``"}]))
     assert {c["id"]: c for c in env.callers()}["old-svc"] == original
+
+
+def test_reg_date_uses_issue_creation_time_in_configured_timezone(monkeypatch):
+    monkeypatch.delenv("REG_DATE", raising=False)
+    monkeypatch.setenv("ISSUE_CREATED_AT", "2026-12-06T16:30:00Z")
+    assert register_caller.reg_date() == "2026-12-07"  # registry.config.json 是 Asia/Taipei
