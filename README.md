@@ -19,11 +19,12 @@ register-caller.md（gh aw）
   └─ 驗證失敗 → 在 issue 留言說明原因
         │
         ▼
-開 PR（只改 callers/callers.json）
+開 PR（只改 callers/callers.json），請本週值班人員 review 並在 PR 說明 tag（依 docs/ON_CALL.md）
         │
         ▼
 管理員核准並 merge 到 main
         │
+        ├─▶ notify-on-call.yml：在 PR 留言 @ 本週值班人員，提醒部署後聯絡申請人設定 key
         ▼
 deploy.yml ── terraform apply：caller id 加入 ALLOWED_CALLERS
         │
@@ -99,10 +100,12 @@ Lambda 的判斷順序：
 |---|---|
 | `callers/callers.json` | 已註冊的 caller 清單（不含 key），infra 的設定來源 |
 | `docs/CALLERS.md` | 已註冊完成的 caller 文件（由 AI 自動更新，請勿手動編輯） |
+| `docs/ON_CALL.md` | 每週值班人員（手動維護，週一開始；註冊 PR 的 reviewer 與 merge 後的通知對象） |
 | `src/caller_registry/handler.py` | Lambda：JWT 驗證與授權，從 SSM 讀 public key |
 | `src/caller_registry/registry.py` | callers.json 讀寫與驗證、public key 解析（共用） |
 | `scripts/register_caller.py` | 註冊流程：整理給 AI 的申請資料、驗證 AI 產出並寫入 callers.json |
 | `scripts/callers_doc.py` | 文件流程：整理給 AI 的資料、驗證 AI 產出並寫入 docs/CALLERS.md |
+| `scripts/on_call.py` | 從 `docs/ON_CALL.md` 查出某天的值班人員 |
 | `scripts/agent_output.py` | 從 gh aw 的 agent 輸出取出 safe-output 工具的參數 |
 | `scripts/set_caller_key.py` | 管理員用來設定、查看、撤銷 caller 的 public key |
 | `scripts/build_lambda.py` | 打包 `build/lambda.zip`（含 Linux 版 cryptography wheel，zip 內容固定可重現） |
@@ -110,7 +113,7 @@ Lambda 的判斷順序：
 | `infra/bootstrap/` | Terraform：state bucket、GitHub OIDC provider、deploy role、Lambda 讀 key 的 policy（管理員在本機執行） |
 | `.github/workflows/*.md` | gh aw workflow（frontmatter 設定 + 內文就是 prompt）：register-caller、update-callers-doc |
 | `.github/workflows/*.lock.yml` | `gh aw compile` 產生，Actions 實際執行的檔案，請勿手動編輯 |
-| `.github/workflows/*.yml` | 一般 workflow：CI、deploy |
+| `.github/workflows/*.yml` | 一般 workflow：CI、deploy、notify-on-call |
 
 ## Terraform 結構
 

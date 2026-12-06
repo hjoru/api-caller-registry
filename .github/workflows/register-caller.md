@@ -81,6 +81,10 @@ safe-outputs:
             python scripts/agent_output.py "$GH_AW_AGENT_OUTPUT" submit_registration response --out build/register-response.json
             python scripts/register_caller.py apply build/register-response.json
 
+        - name: Find on-call reviewer
+          id: oncall
+          run: python scripts/on_call.py
+
         - name: Create pull request
           id: cpr
           uses: peter-evans/create-pull-request@v8.1.3
@@ -98,7 +102,11 @@ safe-outputs:
               Closes #${{ github.event.issue.number }}
 
               Merge 後會自動部署，caller id 會加入 Lambda 的 `ALLOWED_CALLERS`。
+
+              ${{ steps.oncall.outputs.login && format('本週值班人員：@{0}，請協助 review。', steps.oncall.outputs.login) || '⚠️ docs/ON_CALL.md 找不到本週值班人員。' }}
             labels: caller-registration
+            # 請本週值班人員 review（docs/ON_CALL.md）
+            reviewers: ${{ steps.oncall.outputs.login }}
 
         - name: Comment on issue (success)
           if: steps.cpr.outputs.pull-request-url
