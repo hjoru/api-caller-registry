@@ -27,7 +27,9 @@ checkout:
   ref: main
 
 tools:
-  bash: ["cat build/callers-doc-request.txt"]
+  # safeoutputs：送出結果用的 CLI。gh aw 產生的 Gemini 權限規則 "safeoutputs:*" 對 Gemini CLI 無效
+  # （Gemini 用前綴比對），所以明確列出。
+  bash: ["cat build/callers-doc-request.txt", "safeoutputs"]
 
 steps:
   - name: Build doc request
@@ -127,5 +129,6 @@ safe-outputs:
 
 ## 送出結果
 
-呼叫一次 `submit_callers_doc` 工具，`doc` 參數放完整的文件內容（不要用 ``` 包起來，也不要加任何說明）。
+執行一次 shell 指令 `safeoutputs submit_callers_doc '{"doc": "<完整的文件內容>"}'` 送出。
+`doc` 放完整的文件內容（不要用 ``` 包起來，也不要加任何說明）；JSON 字串裡換行寫成 `\n`、雙引號寫成 `\"`、反斜線寫成 `\\`、單引號寫成 `\u0027`。
 即使內容沒有變化也要呼叫。不要修改任何檔案，也不要使用其他工具。

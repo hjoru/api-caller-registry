@@ -22,7 +22,9 @@ concurrency:
   cancel-in-progress: false
 
 tools:
-  bash: ["cat build/register-request.txt"]
+  # safeoutputs：送出結果用的 CLI。gh aw 產生的 Gemini 權限規則 "safeoutputs:*" 對 Gemini CLI 無效
+  # （Gemini 用前綴比對），所以明確列出。
+  bash: ["cat build/register-request.txt", "safeoutputs"]
 
 steps:
   # 用腳本整理申請資料，agent 只讀這個檔案。
@@ -142,7 +144,8 @@ safe-outputs:
 
 ## 送出結果
 
-呼叫一次 `submit_registration` 工具，`response` 參數放一個 JSON 物件字串：
+執行一次 shell 指令 `safeoutputs submit_registration '{"response": "<JSON 物件字串>"}'` 送出。
+`response` 是下面其中一種 JSON 物件，序列化成字串（裡面的雙引號寫成 `\"`、單引號寫成 `\u0027`）：
 
 - 成功時：`{"status": "ok", "caller_id": "<新的 id>", "callers": [ ...完整的 callers 陣列... ]}`
 - 不符合規則時（格式錯誤、重複等）：`{"status": "rejected", "reason": "<用繁體中文說明原因，給申請人看>"}`
