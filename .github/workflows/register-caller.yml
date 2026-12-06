@@ -90,10 +90,6 @@ jobs:
             ${{ github.event.issue.number && format('Closes #{0}', github.event.issue.number) || '' }}
 
             Merge 後會自動部署，caller id 會加入 Lambda 的 `ALLOWED_CALLERS`。
-
-            **Merge 後的下一步（管理員）：** 與 caller 私下溝通、取得 public key，再執行
-            `python scripts/set_caller_key.py set --caller-id ${{ steps.register.outputs.caller_id }} --public-key-file <public.pem>`。
-            在設定 key 之前，這個 caller 呼叫 API 會收到 403。
           labels: caller-registration
 
       - name: Comment on issue (success)
