@@ -8,9 +8,6 @@ on:
       caller_id:
         description: Caller ID（小寫英數與 -，3~40 字元）
         required: true
-      public_key:
-        description: PEM public key
-        required: true
       description:
         description: 用途說明
         required: false
@@ -46,7 +43,6 @@ jobs:
         env:
           ISSUE_BODY: ${{ github.event.issue.body }}
           CALLER_ID: ${{ inputs.caller_id }}
-          CALLER_PUBLIC_KEY: ${{ inputs.public_key }}
           CALLER_DESCRIPTION: ${{ inputs.description }}
           REQUESTER: ${{ github.event.issue.user.login || github.actor }}
         run: python scripts/register_caller.py
@@ -61,13 +57,17 @@ jobs:
           branch: caller/${{ steps.register.outputs.caller_id }}
           delete-branch: true
           add-paths: callers/callers.json
-          commit-message: "Caller ${{ steps.register.outputs.action }}: ${{ steps.register.outputs.caller_id }}"
-          title: "Caller ${{ steps.register.outputs.action }}: ${{ steps.register.outputs.caller_id }}"
+          commit-message: "Register API caller: ${{ steps.register.outputs.caller_id }}"
+          title: "Register API caller: ${{ steps.register.outputs.caller_id }}"
           body: |
-            `${{ steps.register.outputs.caller_id }}` ${{ steps.register.outputs.action == 'rotated' && '更換 public key' || '新註冊為 API caller' }}。
+            新增 API caller `${{ steps.register.outputs.caller_id }}`。
             ${{ github.event.issue.number && format('Closes #{0}', github.event.issue.number) || '' }}
 
-            Merge 後會自動部署：caller id 加入 Lambda 的 `ALLOWED_CALLERS`，public key 打包進 Lambda 用來驗 JWT。
+            Merge 後會自動部署，caller id 會加入 Lambda 的 `ALLOWED_CALLERS`。
+
+            **Merge 後的下一步（管理員）：** 與 caller 私下溝通、取得 public key，再執行
+            `python scripts/set_caller_key.py set --caller-id ${{ steps.register.outputs.caller_id }} --public-key-file <public.pem>`。
+            在設定 key 之前，這個 caller 呼叫 API 會收到 403。
           labels: caller-registration
 
       - name: Comment on issue (success)
@@ -76,7 +76,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ steps.cpr.outputs.pull-request-url }}
           ISSUE: ${{ github.event.issue.number }}
-        run: gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body "已建立 PR：$PR_URL，等待 reviewer 核准後就會生效。"
+        run: gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body "已建立 PR：$PR_URL。核准並部署後，API 管理員會另外聯絡你設定 key。"
 
       - name: Comment on issue (failure)
         if: failure() && github.event_name == 'issues'

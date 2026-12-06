@@ -23,3 +23,9 @@ variable "jwt_max_lifetime_seconds" {
   type    = number
   default = 3600
 }
+
+variable "key_cache_seconds" {
+  description = "Lambda 快取 caller public key 的秒數；換 key 或撤銷最晚在這段時間後生效"
+  type        = number
+  default     = 300
+}

@@ -1,4 +1,4 @@
-"""callers.json 的讀寫與驗證，Lambda、GitHub Action 與 CDK 共用。"""
+"""callers.json 的讀寫與驗證，以及 public key 解析；Lambda 與 scripts 共用。"""
 from __future__ import annotations
 
 import json
@@ -78,10 +78,8 @@ def validate_callers(callers: list[Caller]) -> list[str]:
         seen.add(cid)
         if not c.get("owner"):
             errors.append(f'caller "{cid}" has no owner')
-        try:
-            parse_public_key(c.get("public_key", ""))
-        except InvalidPublicKey as e:
-            errors.append(f'caller "{cid}": {e}')
+        if "public_key" in c:
+            errors.append(f'caller "{cid}": public key 不放在 callers.json，請用 scripts/set_caller_key.py 寫進 SSM')
 
     size = len(allowed_callers_env(callers).encode())
     if size > MAX_ENV_BYTES:

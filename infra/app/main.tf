@@ -1,5 +1,8 @@
+data "aws_caller_identity" "current" {}
+
 locals {
-  name = "api-caller-registry-${var.stage}"
+  name       = "api-caller-registry-${var.stage}"
+  key_prefix = "/api-caller-registry/${var.stage}/callers"
 
   # caller 清單的來源是 callers/callers.json；新增/移除 caller 後 apply 就會更新 Lambda env
   callers         = jsondecode(file("${path.module}/../../callers/callers.json")).callers
@@ -27,6 +30,12 @@ resource "aws_iam_role_policy_attachment" "lambda_basic" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
 }
 
+# 由 infra/bootstrap 建立：只能讀 SSM 裡的 caller public key
+resource "aws_iam_role_policy_attachment" "lambda_read_caller_keys" {
+  role       = aws_iam_role.lambda.name
+  policy_arn = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:policy/api-caller-registry-lambda-read-caller-keys"
+}
+
 # ---------- Lambda ----------
 resource "aws_cloudwatch_log_group" "api" {
   name              = "/aws/lambda/${local.name}"
@@ -50,12 +59,15 @@ resource "aws_lambda_function" "api" {
       CALLERS_FILE             = "/var/task/callers.json"
       JWT_AUDIENCE             = var.jwt_audience
       JWT_MAX_LIFETIME_SECONDS = tostring(var.jwt_max_lifetime_seconds)
+      KEY_PARAMETER_PREFIX     = local.key_prefix
+      KEY_CACHE_SECONDS        = tostring(var.key_cache_seconds)
     }
   }
 
   depends_on = [
     aws_cloudwatch_log_group.api,
     aws_iam_role_policy_attachment.lambda_basic,
+    aws_iam_role_policy_attachment.lambda_read_caller_keys,
   ]
 }
 

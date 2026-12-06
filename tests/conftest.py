@@ -35,22 +35,42 @@ def make_token():
 
 
 @pytest.fixture
-def api(tmp_path, monkeypatch, ec_key, rsa_key):
-    """svc-a (EC) 與 svc-b (RSA) 已註冊；svc-c 有 key 但不在 ALLOWED_CALLERS。"""
-    other = ec.generate_private_key(ec.SECP256R1())
-    callers = [
-        {"id": "svc-a", "owner": "alice", "public_key": public_pem(ec_key)},
-        {"id": "svc-b", "owner": "bob", "public_key": public_pem(rsa_key)},
-        {"id": "svc-c", "owner": "carol", "public_key": public_pem(other)},
-    ]
+def key_store():
+    """模擬 SSM：caller id -> PEM。fetch_count 記錄實際查詢次數（驗證快取用）。"""
+    class Store(dict):
+        fetch_count = 0
+    return Store()
+
+
+@pytest.fixture
+def api(tmp_path, monkeypatch, ec_key, rsa_key, key_store):
+    """
+    svc-a (EC) 與 svc-b (RSA)：已註冊、已設定 key
+    svc-c：已設定 key，但不在 ALLOWED_CALLERS
+    svc-d：已註冊，但還沒設定 key
+    """
+    callers = [{"id": cid, "owner": f"owner-{cid}"} for cid in ("svc-a", "svc-b", "svc-c", "svc-d")]
     f = tmp_path / "callers.json"
     f.write_text(json.dumps({"callers": callers}))
     monkeypatch.setenv("CALLERS_FILE", str(f))
-    monkeypatch.setenv("ALLOWED_CALLERS", "svc-a, svc-b")
+    monkeypatch.setenv("ALLOWED_CALLERS", "svc-a, svc-b, svc-d")
+    monkeypatch.setenv("KEY_CACHE_SECONDS", "300")
+
+    key_store.update({
+        "svc-a": public_pem(ec_key),
+        "svc-b": public_pem(rsa_key),
+        "svc-c": public_pem(ec.generate_private_key(ec.SECP256R1())),
+    })
 
     from caller_registry import handler
+
+    def fake_fetch(caller_id):
+        key_store.fetch_count += 1
+        return key_store.get(caller_id)
+
+    monkeypatch.setattr(handler, "_fetch_public_key_pem", fake_fetch)
     handler._config.cache_clear()
-    handler._public_key.cache_clear()
+    handler._key_cache.clear()
     yield handler
     handler._config.cache_clear()
-    handler._public_key.cache_clear()
+    handler._key_cache.clear()

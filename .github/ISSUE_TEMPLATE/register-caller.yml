@@ -1,16 +1,13 @@
 name: Register API caller
-description: 申請成為 API caller 或更換 public key，送出後會自動開 PR
+description: 申請成為 API caller，送出後會自動開 PR
 title: "[caller] "
 labels: ["caller-registration"]
 body:
   - type: markdown
     attributes:
       value: |
-        先在本機產生 key pair（private key 自己保管，**不要**貼到這裡）：
-        ```
-        python scripts/caller_token.py keygen --out-dir ./keys
-        ```
-        之後用同一個 Caller ID 再開一次 issue 即可更換 public key（只限原申請人）。
+        這裡只登記 Caller ID。PR merge、部署完成後，API 管理員會另外跟你聯絡，
+        說明怎麼產生 key 以及怎麼把 public key 交給我們。**不要**在這裡貼任何 key。
   - type: input
     id: caller_id
     attributes:
@@ -23,16 +20,4 @@ body:
     id: description
     attributes:
       label: Description
-      description: 用途說明（選填）
-  - type: textarea
-    id: public_key
-    attributes:
-      label: Public Key
-      description: PEM 格式 public key（EC P-256/P-384、RSA >= 2048 或 Ed25519）
-      render: text
-      placeholder: |
-        -----BEGIN PUBLIC KEY-----
-        ...
-        -----END PUBLIC KEY-----
-    validations:
-      required: true
+      description: 用途說明、聯絡窗口（選填）

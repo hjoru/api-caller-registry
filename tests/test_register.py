@@ -1,18 +1,12 @@
 import json
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric import ec
 
 import register_caller
-from conftest import public_pem
 
 
-def issue_body(caller_id, key_pem, description="_No response_"):
-    return (
-        f"### Caller ID\n\n{caller_id}\n\n"
-        f"### Description\n\n{description}\n\n"
-        f"### Public Key\n\n```text\n{key_pem.strip()}\n```\n"
-    )
+def issue_body(caller_id, description="_No response_"):
+    return f"### Caller ID\n\n{caller_id}\n\n### Description\n\n{description}\n"
 
 
 @pytest.fixture
@@ -24,7 +18,7 @@ def registry(tmp_path, monkeypatch):
                         lambda c: f.write_text(json.dumps({"callers": c})))
     out = tmp_path / "out"
     monkeypatch.setenv("GITHUB_OUTPUT", str(out))
-    for k in ("CALLER_ID", "CALLER_DESCRIPTION", "CALLER_PUBLIC_KEY"):
+    for k in ("CALLER_ID", "CALLER_DESCRIPTION"):
         monkeypatch.delenv(k, raising=False)
     return f, out
 
@@ -36,36 +30,28 @@ def run(monkeypatch, body, requester):
 
 
 def test_parse_issue_form():
-    pem = public_pem(ec.generate_private_key(ec.SECP256R1()))
-    fields = register_caller.parse_issue_form(issue_body("my-svc", pem))
-    assert fields["Caller ID"] == "my-svc"
-    assert fields["Description"] == ""
-    assert fields["Public Key"] == pem.strip()
+    fields = register_caller.parse_issue_form(issue_body("my-svc"))
+    assert fields == {"Caller ID": "my-svc", "Description": ""}
 
 
-def test_register_then_rotate(registry, monkeypatch):
+def test_register(registry, monkeypatch):
     f, out = registry
-    pem1 = public_pem(ec.generate_private_key(ec.SECP256R1()))
-    pem2 = public_pem(ec.generate_private_key(ec.SECP256R1()))
-
-    run(monkeypatch, issue_body("my-svc", pem1, "demo"), "alice")
+    run(monkeypatch, issue_body("My-Svc", "demo  service"), "alice")
     callers = json.loads(f.read_text())["callers"]
-    assert callers[0]["id"] == "my-svc" and callers[0]["owner"] == "alice"
-    assert "action<<__EOF__\nregistered" in out.read_text()
+    assert len(callers) == 1
+    assert callers[0]["id"] == "my-svc"
+    assert callers[0]["owner"] == "alice"
+    assert callers[0]["description"] == "demo service"
+    assert "public_key" not in callers[0]
+    assert "caller_id<<__EOF__\nmy-svc" in out.read_text()
 
-    run(monkeypatch, issue_body("my-svc", pem2), "alice")
-    callers = json.loads(f.read_text())["callers"]
-    assert callers[0]["public_key"] == pem2 and callers[0]["description"] == "demo"
-    assert "action<<__EOF__\nrotated" in out.read_text()
 
-
-def test_other_owner_cannot_take_over(registry, monkeypatch):
-    pem = public_pem(ec.generate_private_key(ec.SECP256R1()))
-    run(monkeypatch, issue_body("my-svc", pem), "alice")
+def test_duplicate_is_rejected(registry, monkeypatch):
+    run(monkeypatch, issue_body("my-svc"), "alice")
     with pytest.raises(SystemExit):
-        run(monkeypatch, issue_body("my-svc", public_pem(ec.generate_private_key(ec.SECP256R1()))), "mallory")
+        run(monkeypatch, issue_body("my-svc"), "alice")
 
 
-def test_invalid_key_rejected(registry, monkeypatch):
+def test_invalid_id_is_rejected(registry, monkeypatch):
     with pytest.raises(SystemExit):
-        run(monkeypatch, issue_body("my-svc", "not a key"), "alice")
+        run(monkeypatch, issue_body("-bad"), "alice")

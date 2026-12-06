@@ -1,10 +1,13 @@
-"""由 GitHub Action 呼叫，新增 caller 或替既有 caller 換 public key。
+"""由 GitHub Action 呼叫，把新的 caller 加進 callers/callers.json。
+
+Public key 不在這裡處理：PR merge、部署完成後，管理員與 caller 另外溝通，
+再用 scripts/set_caller_key.py 寫進 SSM。
 
 輸入一律從環境變數讀，避免 workflow 中的 script injection：
-  ISSUE_BODY                              issue form 內容（issue 觸發）
-  CALLER_ID / CALLER_DESCRIPTION / CALLER_PUBLIC_KEY   workflow_dispatch 觸發
-  REQUESTER                               申請人 GitHub 帳號
-輸出到 $GITHUB_OUTPUT：caller_id、action（registered / rotated）、error
+  ISSUE_BODY                         issue form 內容（issue 觸發）
+  CALLER_ID / CALLER_DESCRIPTION     workflow_dispatch 觸發
+  REQUESTER                          申請人 GitHub 帳號
+輸出到 $GITHUB_OUTPUT：caller_id、error
 """
 from __future__ import annotations
 
@@ -14,14 +17,7 @@ import sys
 from datetime import date
 
 import _path  # noqa: F401
-from caller_registry.registry import (
-    CALLER_ID_PATTERN,
-    InvalidPublicKey,
-    load_callers,
-    normalize_public_key,
-    save_callers,
-    validate_callers,
-)
+from caller_registry.registry import CALLER_ID_PATTERN, load_callers, save_callers, validate_callers
 
 
 def parse_issue_form(body: str) -> dict[str, str]:
@@ -51,12 +47,10 @@ def fail(msg: str) -> None:
 def main() -> None:
     caller_id = os.environ.get("CALLER_ID", "")
     description = os.environ.get("CALLER_DESCRIPTION", "")
-    public_key = os.environ.get("CALLER_PUBLIC_KEY", "")
     if os.environ.get("ISSUE_BODY"):
         fields = parse_issue_form(os.environ["ISSUE_BODY"])
         caller_id = fields.get("Caller ID", "")
         description = fields.get("Description", "")
-        public_key = fields.get("Public Key", "")
 
     caller_id = caller_id.strip().lower()
     description = " ".join(description.split())[:200]
@@ -66,42 +60,25 @@ def main() -> None:
         fail("REQUESTER is required")
     if not CALLER_ID_PATTERN.match(caller_id):
         fail(f'Caller ID "{caller_id}" 格式不正確：只能用小寫英數與 "-"，長度 3~40，且不能以 "-" 開頭或結尾。')
-    try:
-        public_key = normalize_public_key(public_key)
-    except InvalidPublicKey as e:
-        fail(str(e))
 
     callers = load_callers()
     existing = next((c for c in callers if c["id"] == caller_id), None)
-    if existing and existing["owner"] != owner:
+    if existing:
         fail(f'Caller ID "{caller_id}" 已經被 @{existing["owner"]} 註冊。')
 
-    today = date.today().isoformat()
-    if existing:
-        if existing["public_key"] == public_key:
-            fail("public key 與目前註冊的相同，沒有需要變更的內容。")
-        existing.update(public_key=public_key, rotatedAt=today)
-        if description:
-            existing["description"] = description
-        action = "rotated"
-    else:
-        callers.append({
-            "id": caller_id,
-            "owner": owner,
-            "description": description,
-            "public_key": public_key,
-            "registeredAt": today,
-        })
-        action = "registered"
-
+    callers.append({
+        "id": caller_id,
+        "owner": owner,
+        "description": description,
+        "registeredAt": date.today().isoformat(),
+    })
     errors = validate_callers(callers)
     if errors:
         fail("\n".join(errors))
 
     save_callers(callers)
     set_output("caller_id", caller_id)
-    set_output("action", action)
-    print(f"{action} {caller_id} for {owner}")
+    print(f"registered {caller_id} for {owner}")
 
 
 if __name__ == "__main__":

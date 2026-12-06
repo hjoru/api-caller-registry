@@ -6,3 +6,7 @@ output "deploy_role_arn" {
 output "state_bucket" {
   value = aws_s3_bucket.state.bucket
 }
+
+output "lambda_read_caller_keys_policy_arn" {
+  value = aws_iam_policy.lambda_read_caller_keys.arn
+}
