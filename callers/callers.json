@@ -1,3 +1,10 @@
 {
-  "callers": []
+  "callers": [
+    {
+      "id": "e2e-test",
+      "owner": "hjoru",
+      "description": "端到端測試,測完會移除",
+      "registeredAt": "2026-12-06"
+    }
+  ]
 }
