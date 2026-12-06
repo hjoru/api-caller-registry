@@ -6,10 +6,7 @@ Lambda 與腳本用 Python 3.12，infra 用 Terraform。
 
 ## Flow
 
-註冊與 key 交換是分開的兩段：
-
 ```
-【註冊：全自動】
 Caller 開 issue（Register API caller 表單：只填 Caller ID 與說明）
 或手動觸發 workflow_dispatch
         │
@@ -29,26 +26,16 @@ register-caller.yml
         │
         ▼
 deploy.yml ── terraform apply：caller id 加入 ALLOWED_CALLERS
-        │      （此時 caller 呼叫 API 仍會收到 403：還沒有 key）
+        │
         ▼
 update-callers-doc.yml（Deploy 成功後觸發）
   Gemini 依 .github/prompts/callers-doc-system.md 更新 docs/CALLERS.md
   → 腳本逐筆比對 callers.json，一致才開 PR
-
-【Key 交換：管理員與 caller 私下進行】
-管理員與 caller 私下溝通，取得 caller 的 public key
-（key pair 由 caller 產生，private key 不交出）
-        │
-        ▼
-管理員執行 scripts/set_caller_key.py set → 寫入 SSM Parameter Store
-        │
-        ▼
-最晚 5 分鐘內生效，caller 可以開始呼叫 API
 ```
 
-Public key 不會出現在 issue、PR 或 git 歷史裡。
-
 已註冊完成（已部署到 `ALLOWED_CALLERS`）的 caller 清單見 [docs/CALLERS.md](docs/CALLERS.md)。
+
+**移除 caller**：發 PR 刪掉 `callers.json` 裡對應的項目，merge 後就會重新部署。
 
 ## AI 產出的驗證
 
@@ -95,27 +82,6 @@ Lambda 的判斷順序：
 5. 通過 → `200`；handler 可以拿到已驗證的 claims 與 caller 資訊（id、owner）
 
 驗簽只接受由 key 型別推導出的 algorithm，不信任 token header 的 `alg`，避免 algorithm confusion。
-
-## 管理員：設定 caller 的 key
-
-Key 存在 SSM Parameter Store：`/api-caller-registry/prod/callers/<caller id>/public-key`。
-
-```bash
-pip install -r requirements-dev.txt
-
-# 設定或更換（caller 註冊 PR 必須已經 merge）
-python scripts/set_caller_key.py set --caller-id my-service --public-key-file public.pem
-
-# 查看目前的 key
-python scripts/set_caller_key.py show --caller-id my-service
-
-# 撤銷 key：caller 之後會收到 403，但仍保留註冊
-python scripts/set_caller_key.py delete --caller-id my-service
-```
-
-Lambda 會快取 key 300 秒（`infra/app` 的 `key_cache_seconds`），所以設定、更換、撤銷最晚 5 分鐘後生效，不需要重新部署。
-
-**移除 caller**：發 PR 刪掉 `callers.json` 裡對應的項目，merge 後就會重新部署。也記得用 `set_caller_key.py delete` 清掉 key。
 
 ## 目錄
 
