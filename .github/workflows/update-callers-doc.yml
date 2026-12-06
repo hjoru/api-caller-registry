@@ -1,6 +1,8 @@
 name: Update callers doc
 
-# 部署成功後，請 Gemini 依 callers/callers.json 更新 docs/CALLERS.md，並開 PR
+# 部署成功後，請 Gemini 依 callers/callers.json 更新 docs/CALLERS.md，驗證通過後直接 commit 到 main。
+# 不開 PR：驗證腳本已逐行比對 callers.json，能通過的內容與直接用腳本產生的完全相同，
+# 而 callers.json 本身已經在註冊 PR 審核過。
 on:
   workflow_run:
     workflows: [Deploy]
@@ -10,7 +12,6 @@ on:
 
 permissions:
   contents: write
-  pull-requests: write
 
 concurrency:
   group: update-callers-doc
@@ -46,14 +47,23 @@ jobs:
       - name: Validate model output and write docs/CALLERS.md
         run: python scripts/callers_doc.py apply build/callers-doc-response.md
 
-      - name: Create pull request
-        uses: peter-evans/create-pull-request@v8.1.3
-        with:
-          branch: docs/update-callers
-          delete-branch: true
-          add-paths: docs/CALLERS.md
-          commit-message: "docs: update registered callers"
-          title: "docs: 更新已註冊 caller 清單"
-          body: |
-            由 Gemini 依 `callers/callers.json` 更新 `docs/CALLERS.md`。
-            內容已與 `callers.json` 逐筆比對過，一致才會開這個 PR。
+      - name: Commit to main
+        # GITHUB_TOKEN 推的 commit 不會觸發其他 workflow；Deploy 也會略過 docs/，不會循環
+        run: |
+          if git diff --quiet -- docs/CALLERS.md; then
+            echo "文件沒有變化，不需要 commit"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/CALLERS.md
+          git commit -m "docs: update registered callers"
+          for attempt in 1 2 3; do
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            echo "main 已有新的 commit，rebase 後重試（第 ${attempt} 次）"
+            git pull --rebase origin main
+          done
+          echo "push 失敗" >&2
+          exit 1

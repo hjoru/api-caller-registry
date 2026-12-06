@@ -30,7 +30,7 @@ deploy.yml ── terraform apply：caller id 加入 ALLOWED_CALLERS
         ▼
 update-callers-doc.yml（Deploy 成功後觸發）
   Gemini 依 .github/prompts/callers-doc-system.md 更新 docs/CALLERS.md
-  → 腳本逐筆比對 callers.json，一致才開 PR
+  → 腳本逐行比對 callers.json，一致才直接 commit 到 main（不開 PR）
 ```
 
 已註冊完成（已部署到 `ALLOWED_CALLERS`）的 caller 清單見 [docs/CALLERS.md](docs/CALLERS.md)。
@@ -53,7 +53,7 @@ AI 只負責依 prompt 解讀與產出內容，**不直接被信任**。申請�
 | 步驟 | Prompt | 腳本強制檢查 |
 |---|---|---|
 | 更新 `callers.json` | `.github/prompts/register-caller-system.md` | 既有 caller 不得修改或刪除；只能新增剛好一筆；id 必須等於申請表單填的 Caller ID；owner 必須是開 issue 的人（取自 GitHub event，不由 AI 決定）；`registeredAt` 必須是當天；不得有額外欄位（例如 key）；description 單行且不超過 200 字 |
-| 更新 `docs/CALLERS.md` | `.github/prompts/callers-doc-system.md` | 與 `callers.json` 推導出的內容逐行比對（忽略空白與表格對齊），漏列、改字、多出任何內容（例如被注入的連結）都會失敗；只有日期變動時不更新 |
+| 更新 `docs/CALLERS.md` | `.github/prompts/callers-doc-system.md` | 與 `callers.json` 推導出的內容逐行比對（忽略空白與表格對齊），漏列、改字、多出任何內容（例如被注入的連結）都會失敗；只有日期變動時不更新。通過後直接 commit 到 `main`：能通過比對的內容與直接用腳本產生的完全相同，`callers.json` 也已經在註冊 PR 審核過，所以不另外開 PR |
 
 要調整 AI 的行為，修改 `.github/prompts/` 裡的 prompt 即可；若改變了輸出格式，也要同步調整
 `scripts/register_caller.py` 或 `scripts/callers_doc.py` 裡的檢查。
@@ -145,7 +145,8 @@ Lambda 執行 role 只能掛 `AWSLambdaBasicExecutionRole` 和 bootstrap 建立�
 
 ## 注意事項
 
-- 只改到 `docs/` 或 `*.md` 的 push 不會觸發 Deploy，所以 merge 文件更新的 PR 不會重新部署，也不會再觸發一次文件更新。
+- 只改到 `docs/` 或 `*.md` 的 push 不會觸發 Deploy。文件更新是用 `GITHUB_TOKEN` 直接 commit 到 `main`，本來就不會觸發其他 workflow，所以不會造成「部署 → 更新文件 → 部署」的循環。
+- 之後若為 `main` 開 branch protection，要讓 `github-actions[bot]` 可以略過規則直接 push，或改用有權限的 token，否則文件更新會被擋下。
 - Lambda 所有環境變數合計上限 4KB。`ALLOWED_CALLERS` 只放 id，validate 會在超過 3500 bytes 時擋下；public key 在 SSM，不佔 env。caller 很多時可以改存 SSM Parameter Store 或 DynamoDB。
 - Token 在有效期內可以重複使用。建議 caller 簽短效 token；需要防 replay 的話可以再加 `jti` 檢查。
 - `403` 跟 `401` 的差別會讓外部知道某個 `iss` 有沒有註冊。caller id 本來就公開在 repo 裡，所以這裡不視為問題。
