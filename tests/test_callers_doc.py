@@ -105,3 +105,11 @@ def test_prompt_matches_render_header():
     prompt = callers_doc.PROMPT_FILE.read_text()
     for line in callers_doc.render([], TODAY).splitlines()[:4]:
         assert line in prompt
+
+
+def test_nfkc_normalized_output_is_accepted(env):
+    """gh aw 會對 agent 輸出做 NFKC 正規化（全形標點變半形）；寫入的仍是標準內容。"""
+    import unicodedata
+
+    env.apply(unicodedata.normalize("NFKC", expected()))
+    assert env.doc_file.read_text() == expected()

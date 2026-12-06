@@ -155,3 +155,14 @@ def test_bad_model_output_is_rejected(env, callers, message):
         env.respond(ok(callers))
     assert message in env.error()
     assert env.callers() == [EXISTING]
+
+
+def test_nfkc_normalized_existing_entry_is_kept_verbatim(env):
+    """gh aw 會把全形標點正規化成半形；既有資料仍視為未修改，且存檔保留原文。"""
+    original = {**EXISTING, "description": "舊服務：測試，用途"}
+    env.callers_file.write_text(json.dumps({"callers": [original]}, ensure_ascii=False))
+    normalized = {**original, "description": "舊服務:測試,用途"}
+    env.respond(ok([new_entry(), normalized]))
+    saved = {c["id"]: c for c in env.callers()}
+    assert saved["old-svc"] == original
+    assert saved["my-svc"] == new_entry()

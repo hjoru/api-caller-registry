@@ -17,6 +17,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 from datetime import date
 from pathlib import Path
 
@@ -61,7 +62,8 @@ def render(callers: list[dict], doc_date: str) -> str:
 
 
 def normalize(doc: str) -> list[str]:
-    doc = doc.strip()
+    # gh aw 會對 agent 輸出做 Unicode NFKC 正規化（例如全形「：」變成「:」），比對時兩邊都做
+    doc = unicodedata.normalize("NFKC", doc).strip()
     # 模型有時會把整份文件包在 ```markdown 裡
     doc = re.sub(r"^```[a-zA-Z]*\n(.*)\n```$", r"\1", doc, flags=re.S)
     out = []
@@ -81,7 +83,8 @@ def normalize(doc: str) -> list[str]:
 
 
 def without_date(lines: list[str]) -> list[str]:
-    return [l for l in lines if not l.startswith(DATE_PREFIX)]
+    prefix = unicodedata.normalize("NFKC", DATE_PREFIX)
+    return [l for l in lines if not l.startswith(prefix)]
 
 
 def cmd_prompt(out: Path, doc_date: str) -> None:

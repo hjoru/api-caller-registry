@@ -26,6 +26,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 from datetime import date
 from pathlib import Path
 
@@ -113,6 +114,11 @@ def parse_response(text: str) -> dict:
     return data
 
 
+def nfkc(entry: dict) -> str:
+    """gh aw 會對 agent 輸出做 Unicode NFKC 正規化，比對既有資料時兩邊都做。"""
+    return unicodedata.normalize("NFKC", json.dumps(entry, sort_keys=True, ensure_ascii=False))
+
+
 def verify(old: list[dict], new: list[dict], owner: str, today: str, requested_id: str) -> dict:
     """回傳新增的那一筆；任何不符合規則的地方都直接 fail。"""
     if not isinstance(new, list) or not all(isinstance(c, dict) for c in new):
@@ -128,7 +134,7 @@ def verify(old: list[dict], new: list[dict], owner: str, today: str, requested_i
     for cid, c in old_by_id.items():
         if cid not in new_by_id:
             fail(f"模型輸出刪除了既有的 caller：{cid}")
-        if new_by_id[cid] != c:
+        if nfkc(new_by_id[cid]) != nfkc(c):
             fail(f"模型輸出修改了既有的 caller：{cid}")
 
     added = [c for cid, c in new_by_id.items() if cid not in old_by_id]
@@ -176,7 +182,8 @@ def cmd_apply(response: Path) -> None:
         fail(f'模型輸出的 status 不正確：{data.get("status")!r}')
 
     entry = verify(old, data.get("callers"), owner, today, requested_id)
-    save_callers(data["callers"])
+    # 既有資料一律保留原文（不採用 AI 送回、可能被正規化過的版本），只加上新的一筆
+    save_callers(sorted([*old, entry], key=lambda c: c["id"]))
     set_output("caller_id", entry["id"])
     print(f'registered {entry["id"]} for {owner}')
 
