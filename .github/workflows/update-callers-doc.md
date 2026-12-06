@@ -23,9 +23,6 @@ concurrency:
   group: update-callers-doc
   cancel-in-progress: false
 
-checkout:
-  ref: main
-
 tools:
   # safeoutputs：送出結果用的 CLI。gh aw 產生的 Gemini 權限規則 "safeoutputs:*" 對 Gemini CLI 無效
   # （Gemini 用前綴比對），所以明確列出。
@@ -57,9 +54,11 @@ safe-outputs:
           type: string
           max-length: 200000
       steps:
+        # 跟 agent 用同一個 commit（github.sha），避免中途有新的 merge 造成比對不一致；
+        # push 時若 main 已前進，下面會 rebase 後再推，之後的部署也會再更新一次文件
         - uses: actions/checkout@v7.0.1
           with:
-            ref: main
+            ref: ${{ github.sha }}
         - uses: actions/setup-python@v7.1.0
           with:
             python-version: "3.12"
