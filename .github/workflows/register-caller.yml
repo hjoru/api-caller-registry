@@ -16,7 +16,6 @@ permissions:
   contents: write
   pull-requests: write
   issues: write
-  models: read      # GitHub Models（免費額度）
 
 concurrency:
   # 同一時間只處理一筆註冊，避免兩個 PR 同時改 callers.json 互相衝突
@@ -55,16 +54,16 @@ jobs:
           CALLER_DESCRIPTION: ${{ inputs.description }}
         run: python scripts/register_caller.py prompt --out build/register-prompt.txt
 
-      - name: Ask GitHub Models to update callers.json
+      - name: Ask Gemini to update callers.json
         id: ai
-        uses: actions/ai-inference@v2.1.1
-        with:
-          provider: github-models
-          model: openai/gpt-4.1-mini
-          temperature: "0"
-          max-completion-tokens: "8000"
-          system-prompt-file: .github/prompts/register-caller-system.md
-          prompt-file: build/register-prompt.txt
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+        run: >-
+          python scripts/llm.py --json
+          --system .github/prompts/register-caller-system.md
+          --prompt build/register-prompt.txt
+          --out build/register-response.json
 
       - name: Validate model output and update callers.json
         id: register
@@ -72,8 +71,7 @@ jobs:
           ISSUE_BODY: ${{ github.event.issue.body }}
           CALLER_ID: ${{ inputs.caller_id }}
           CALLER_DESCRIPTION: ${{ inputs.description }}
-          RESPONSE_FILE: ${{ steps.ai.outputs.response-file }}
-        run: python scripts/register_caller.py apply "$RESPONSE_FILE"
+        run: python scripts/register_caller.py apply build/register-response.json
 
       - name: Create pull request
         id: cpr
@@ -110,7 +108,7 @@ jobs:
         if: failure() && github.event_name == 'issues'
         env:
           GH_TOKEN: ${{ github.token }}
-          ERROR: ${{ steps.register.outputs.error }}
+          ERROR: ${{ steps.register.outputs.error || steps.ai.outputs.error }}
           ISSUE: ${{ github.event.issue.number }}
         run: |
           gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" \

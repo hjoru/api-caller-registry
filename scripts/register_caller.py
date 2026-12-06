@@ -1,4 +1,4 @@
-"""Caller 註冊：由 GitHub Models 依 prompt 規則產出新的 callers.json，再由本腳本驗證後寫入。
+"""Caller 註冊：由 Gemini 依 prompt 規則產出新的 callers.json，再由本腳本驗證後寫入。
 
   prompt --out FILE   產生給模型的 prompt（申請內容 + 目前的 callers.json）
   apply RESPONSE      驗證模型輸出，通過才寫入 callers/callers.json

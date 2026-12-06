@@ -1,6 +1,6 @@
-"""docs/CALLERS.md 的 AI 更新流程輔助腳本（不需要第三方套件）。
+"""docs/CALLERS.md 的 AI（Gemini）更新流程輔助腳本（不需要第三方套件）。
 
-  prompt --out FILE   產生給 GitHub Models 的 prompt（內含 callers.json 與目前的文件）
+  prompt --out FILE   產生給 Gemini 的 prompt（內含 callers.json 與目前的文件）
   apply RESPONSE      驗證模型產出的文件，正確才寫入 docs/CALLERS.md
 
 模型產出必須與 callers.json 推導出的內容完全一致（忽略空白與表格對齊差異），
@@ -40,7 +40,7 @@ def render(callers: list[dict], doc_date: str) -> str:
     lines = [
         "# 已註冊的 API Caller",
         "",
-        "> 這份文件在每次部署成功後，由 GitHub Actions 呼叫 GitHub Models 依 `callers/callers.json` 更新，請勿手動編輯。",
+        "> 這份文件在每次部署成功後，由 GitHub Actions 呼叫 Gemini 依 `callers/callers.json` 更新，請勿手動編輯。",
         "> 「已註冊」代表 caller id 已部署到 Lambda 的 `ALLOWED_CALLERS`；public key 是否已設定不在本文件範圍。",
         "",
         f"{DATE_PREFIX}{doc_date}",

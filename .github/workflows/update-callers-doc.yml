@@ -1,6 +1,6 @@
 name: Update callers doc
 
-# 部署成功後，請 GitHub Models 依 callers/callers.json 更新 docs/CALLERS.md，並開 PR
+# 部署成功後，請 Gemini 依 callers/callers.json 更新 docs/CALLERS.md，並開 PR
 on:
   workflow_run:
     workflows: [Deploy]
@@ -11,7 +11,6 @@ on:
 permissions:
   contents: write
   pull-requests: write
-  models: read      # GitHub Models（免費額度）
 
 concurrency:
   group: update-callers-doc
@@ -34,21 +33,18 @@ jobs:
 
       - run: python scripts/callers_doc.py prompt --out build/callers-doc-prompt.txt
 
-      - name: Ask GitHub Models to update the doc
-        id: ai
-        uses: actions/ai-inference@v2.1.1
-        with:
-          provider: github-models
-          model: openai/gpt-4.1-mini
-          temperature: "0"
-          max-completion-tokens: "8000"
-          system-prompt-file: .github/prompts/callers-doc-system.md
-          prompt-file: build/callers-doc-prompt.txt
+      - name: Ask Gemini to update the doc
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+        run: >-
+          python scripts/llm.py
+          --system .github/prompts/callers-doc-system.md
+          --prompt build/callers-doc-prompt.txt
+          --out build/callers-doc-response.md
 
       - name: Validate model output and write docs/CALLERS.md
-        env:
-          RESPONSE_FILE: ${{ steps.ai.outputs.response-file }}
-        run: python scripts/callers_doc.py apply "$RESPONSE_FILE"
+        run: python scripts/callers_doc.py apply build/callers-doc-response.md
 
       - name: Create pull request
         uses: peter-evans/create-pull-request@v7
@@ -59,5 +55,5 @@ jobs:
           commit-message: "docs: update registered callers"
           title: "docs: 更新已註冊 caller 清單"
           body: |
-            由 GitHub Models 依 `callers/callers.json` 更新 `docs/CALLERS.md`。
+            由 Gemini 依 `callers/callers.json` 更新 `docs/CALLERS.md`。
             內容已與 `callers.json` 逐筆比對過，一致才會開這個 PR。

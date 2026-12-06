@@ -1,6 +1,6 @@
 # api-caller-registry
 
-透過 GitHub Actions 自助註冊 API caller：由 AI（GitHub Models）依 prompt 規則更新設定檔並自動發 PR，部署後再由 AI 更新已註冊 caller 文件。Caller 用自己的 private key 簽 JWT 呼叫 API；Lambda 依環境變數 `ALLOWED_CALLERS` 判斷是否放行，再用該 caller 的 public key 驗證 JWT。未註冊或還沒設定 key 的 caller 一律回 `403`。
+透過 GitHub Actions 自助註冊 API caller：由 AI（Gemini）依 prompt 規則更新設定檔並自動發 PR，部署後再由 AI 更新已註冊 caller 文件。Caller 用自己的 private key 簽 JWT 呼叫 API；Lambda 依環境變數 `ALLOWED_CALLERS` 判斷是否放行，再用該 caller 的 public key 驗證 JWT。未註冊或還沒設定 key 的 caller 一律回 `403`。
 
 Lambda 與腳本用 Python 3.12，infra 用 Terraform。
 
@@ -16,7 +16,7 @@ Caller 開 issue（Register API caller 表單：只填 Caller ID 與說明）
         ▼
 register-caller.yml
   1. 先擋明顯不合法的申請（id 格式錯誤、重複）
-  2. GitHub Models 依 .github/prompts/register-caller-system.md
+  2. Gemini 依 .github/prompts/register-caller-system.md
      讀申請內容與 callers.json，產出新的 callers.json（或拒絕原因）
   3. 腳本驗證 AI 產出（見下方「AI 產出的驗證」），通過才寫入
   └─ 任何一步失敗 → 在 issue 留言說明原因
@@ -32,7 +32,7 @@ deploy.yml ── terraform apply：caller id 加入 ALLOWED_CALLERS
         │      （此時 caller 呼叫 API 仍會收到 403：還沒有 key）
         ▼
 update-callers-doc.yml（Deploy 成功後觸發）
-  GitHub Models 依 .github/prompts/callers-doc-system.md 更新 docs/CALLERS.md
+  Gemini 依 .github/prompts/callers-doc-system.md 更新 docs/CALLERS.md
   → 腳本逐筆比對 callers.json，一致才開 PR
 
 【Key 交換：管理員與 caller 私下進行】
@@ -52,8 +52,13 @@ Public key 不會出現在 issue、PR 或 git 歷史裡。
 
 ## AI 產出的驗證
 
-兩個 AI 步驟都用 GitHub Models（`actions/ai-inference`，`openai/gpt-4.1-mini`，temperature 0），
-透過內建的 `GITHUB_TOKEN`（`models: read`）呼叫，不需要額外的 API key，使用免費額度。
+兩個 AI 步驟都透過 `scripts/llm.py` 呼叫 Gemini API（Google AI Studio 免費額度，預設模型 `gemini-3.5-flash-lite`，temperature 0）。
+API key 放在 repo secret `GEMINI_API_KEY`；要換模型，設定 repo variable `GEMINI_MODEL` 即可。
+
+`scripts/llm.py` 對任何非預期的回應（HTTP 錯誤、不是 JSON、沒有產出、被安全機制擋下、輸出被截斷）都會直接失敗，
+不會把奇怪的內容當成模型輸出往下傳。遇到 429 / 5xx 會自動重試幾次。
+
+免費額度的內容可能被 Google 用來改善產品；這裡送出的只有 caller id、owner、說明與 callers.json，不含任何 key。
 
 AI 只負責依 prompt 解讀與產出內容，**不直接被信任**。申請內容（issue）是外部輸入，可能夾帶 prompt injection，
 所以每次產出都由腳本強制檢查，不通過就不會寫檔、不會開 PR：
@@ -66,7 +71,7 @@ AI 只負責依 prompt 解讀與產出內容，**不直接被信任**。申請�
 要調整 AI 的行為，修改 `.github/prompts/` 裡的 prompt 即可；若改變了輸出格式，也要同步調整
 `scripts/register_caller.py` 或 `scripts/callers_doc.py` 裡的檢查。
 
-免費額度有每日次數限制。超過時 workflow 會失敗，等額度恢復後，在 Actions 頁面手動重跑
+免費額度有每日次數限制（依 project 計算，實際數字在 AI Studio 的 rate limit 頁面）。超過時 workflow 會失敗，等額度恢復（太平洋時間午夜重置）後，在 Actions 頁面手動重跑
 （`update-callers-doc.yml` 也可以用 workflow_dispatch 觸發），或修改 issue 內容讓註冊流程重試。
 
 ## JWT 規格
@@ -122,6 +127,7 @@ Lambda 會快取 key 300 秒（`infra/app` 的 `key_cache_seconds`），所以�
 | `src/caller_registry/handler.py` | Lambda：JWT 驗證與授權，從 SSM 讀 public key |
 | `src/caller_registry/registry.py` | callers.json 讀寫與驗證、public key 解析（共用） |
 | `scripts/register_caller.py` | 註冊流程：產生給 AI 的 prompt、驗證 AI 產出並寫入 callers.json |
+| `scripts/llm.py` | 呼叫 Gemini API（只用標準函式庫，異常回應一律失敗） |
 | `scripts/callers_doc.py` | 文件流程：產生給 AI 的 prompt、驗證 AI 產出並寫入 docs/CALLERS.md |
 | `scripts/set_caller_key.py` | 管理員用來設定、查看、撤銷 caller 的 public key |
 | `scripts/build_lambda.py` | 打包 `build/lambda.zip`（含 Linux 版 cryptography wheel，zip 內容固定可重現） |
@@ -167,8 +173,9 @@ Lambda 執行 role 只能掛 `AWSLambdaBasicExecutionRole` 和 bootstrap 建立�
 6. 把 output 的 `deploy_role_arn` 設成 repo variable：
    `gh variable set AWS_DEPLOY_ROLE_ARN -b <arn>`（可選 `AWS_REGION`，預設 `ap-northeast-1`）。
 7. 建立 `production` environment，可以加 required reviewers。
-8. （建議）用 GitHub App token 或 PAT 設定 secret `REGISTRY_BOT_TOKEN`。用預設 `GITHUB_TOKEN` 開的 PR 不會觸發 CI。
-9. 為 `main` 開 branch protection，要求 PR 經過 review，這一步才是真正的核准關卡。
+8. 到 [Google AI Studio](https://aistudio.google.com/apikey) 申請 API key，設成 repo secret：`gh secret set GEMINI_API_KEY`。
+9. （建議）用 GitHub App token 或 PAT 設定 secret `REGISTRY_BOT_TOKEN`。用預設 `GITHUB_TOKEN` 開的 PR 不會觸發 CI。
+10. 為 `main` 開 branch protection，要求 PR 經過 review，這一步才是真正的核准關卡。
 
 ## 注意事項
 
