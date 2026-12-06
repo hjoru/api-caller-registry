@@ -27,9 +27,9 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.issue.labels.*.name, 'caller-registration')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -75,7 +75,7 @@ jobs:
 
       - name: Create pull request
         id: cpr
-        uses: peter-evans/create-pull-request@v7
+        uses: peter-evans/create-pull-request@v8.1.3
         with:
           # 用 GITHUB_TOKEN 建的 PR 不會觸發其他 workflow；
           # 想讓 PR 自動跑 CI，改用 GitHub App token 或 PAT（secrets.REGISTRY_BOT_TOKEN）
