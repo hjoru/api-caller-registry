@@ -1,19 +1,17 @@
-"""callers.json 的讀寫與驗證，以及 public key 解析；Lambda 與 scripts 共用。"""
+"""AWS Lambda adapter：讀取打包進 Lambda 的 callers.json、檢查 Lambda 的限制、解析 public key。"""
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 from typing import Any
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+# repo 根目錄（adapters/aws-lambda/src/caller_registry/keys.py 往上四層）；Lambda 裡改用 CALLERS_FILE 環境變數
+REPO_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_CALLERS_FILE = REPO_ROOT / "callers" / "callers.json"
 
-# 小寫英數與 -，3~40 字元，不能以 - 開頭或結尾
-CALLER_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$")
 # Lambda 所有環境變數合計上限 4KB，保留空間給其他變數
 MAX_ENV_BYTES = 3500
 
@@ -26,11 +24,6 @@ class InvalidPublicKey(ValueError):
 
 def load_callers(path: Path | str = DEFAULT_CALLERS_FILE) -> list[Caller]:
     return json.loads(Path(path).read_text())["callers"]
-
-
-def save_callers(callers: list[Caller], path: Path | str = DEFAULT_CALLERS_FILE) -> None:
-    ordered = sorted(callers, key=lambda c: c["id"])
-    Path(path).write_text(json.dumps({"callers": ordered}, indent=2, ensure_ascii=False) + "\n")
 
 
 def allowed_callers_env(callers: list[Caller]) -> str:
@@ -66,22 +59,9 @@ def normalize_public_key(pem: str) -> str:
     ).decode()
 
 
-def validate_callers(callers: list[Caller]) -> list[str]:
-    errors: list[str] = []
-    seen: set[str] = set()
-    for c in callers:
-        cid = c.get("id", "")
-        if not isinstance(cid, str) or not CALLER_ID_PATTERN.match(cid):
-            errors.append(f'invalid caller id: "{cid}"')
-        if cid in seen:
-            errors.append(f'duplicate caller id: "{cid}"')
-        seen.add(cid)
-        if not c.get("owner"):
-            errors.append(f'caller "{cid}" has no owner')
-        if "public_key" in c:
-            errors.append(f'caller "{cid}": public key 不放在 callers.json，請用 scripts/set_caller_key.py 寫進 SSM')
-
+def check_lambda_limits(callers: list[Caller]) -> list[str]:
+    """Lambda 所有環境變數合計上限 4KB；ALLOWED_CALLERS 超過時改用其他存放方式（例如 SSM、DynamoDB）。"""
     size = len(allowed_callers_env(callers).encode())
     if size > MAX_ENV_BYTES:
-        errors.append(f"ALLOWED_CALLERS is {size} bytes, exceeds {MAX_ENV_BYTES} (Lambda env limit is 4KB)")
-    return errors
+        return [f"ALLOWED_CALLERS is {size} bytes, exceeds {MAX_ENV_BYTES} (Lambda env limit is 4KB)"]
+    return []

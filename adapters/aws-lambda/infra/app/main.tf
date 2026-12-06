@@ -1,11 +1,11 @@
 data "aws_caller_identity" "current" {}
 
 locals {
-  name       = "api-caller-registry-${var.stage}"
-  key_prefix = "/api-caller-registry/${var.stage}/callers"
+  name       = "${var.name}-${var.stage}"
+  key_prefix = "/${var.name}/${var.stage}/callers"
 
   # caller 清單的來源是 callers/callers.json；新增/移除 caller 後 apply 就會更新 Lambda env
-  callers         = jsondecode(file("${path.module}/../../callers/callers.json")).callers
+  callers         = jsondecode(file("${path.module}/${var.callers_file}")).callers
   allowed_callers = join(",", [for c in local.callers : c.id])
 }
 
@@ -33,7 +33,7 @@ resource "aws_iam_role_policy_attachment" "lambda_basic" {
 # 由 infra/bootstrap 建立：只能讀 SSM 裡的 caller public key
 resource "aws_iam_role_policy_attachment" "lambda_read_caller_keys" {
   role       = aws_iam_role.lambda.name
-  policy_arn = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:policy/api-caller-registry-lambda-read-caller-keys"
+  policy_arn = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:policy/${var.name}-lambda-read-caller-keys"
 }
 
 # ---------- Lambda ----------

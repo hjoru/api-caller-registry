@@ -1,0 +1,4 @@
+{
+  "timezone": "Asia/Taipei",
+  "deploy_target": "Lambda 的 `ALLOWED_CALLERS`"
+}

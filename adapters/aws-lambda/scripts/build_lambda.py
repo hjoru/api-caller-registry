@@ -1,4 +1,4 @@
-"""把 Lambda 程式碼、依賴與 callers.json 打包成 build/lambda.zip（給 Terraform 部署）。
+"""檢查 Lambda 的限制，並把 Lambda 程式碼、依賴與 callers.json 打包成 build/lambda.zip（給 Terraform 部署）。
 
 - cryptography 有 native code，所以用 --platform 抓 Lambda (Amazon Linux, x86_64, py3.12) 的 wheel，不需要 Docker。
 - zip 內的檔案順序與時間戳固定，內容沒變時 hash 也不變，Terraform 就不會重新部署 Lambda。
@@ -9,16 +9,24 @@ import sys
 import zipfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ADAPTER = Path(__file__).resolve().parents[1]
+ROOT = ADAPTER.parents[1]
 STAGING = ROOT / "build" / "lambda"
 ZIP_PATH = ROOT / "build" / "lambda.zip"
 FIXED_DATE = (1980, 1, 1, 0, 0, 0)
+
+sys.path.insert(0, str(ADAPTER / "src"))
+from caller_registry.keys import check_lambda_limits, load_callers  # noqa: E402
+
+errors = check_lambda_limits(load_callers())
+if errors:
+    sys.exit("\n".join(errors))
 
 shutil.rmtree(STAGING, ignore_errors=True)
 STAGING.mkdir(parents=True)
 subprocess.run([
     sys.executable, "-m", "pip", "install",
-    "-r", str(ROOT / "src" / "requirements.txt"),
+    "-r", str(ADAPTER / "src" / "requirements.txt"),
     "--target", str(STAGING),
     "--platform", "manylinux2014_x86_64",
     "--implementation", "cp",
@@ -27,7 +35,7 @@ subprocess.run([
     "--no-compile",
     "--quiet",
 ], check=True)
-shutil.copytree(ROOT / "src" / "caller_registry", STAGING / "caller_registry",
+shutil.copytree(ADAPTER / "src" / "caller_registry", STAGING / "caller_registry",
                 ignore=shutil.ignore_patterns("__pycache__"))
 shutil.copy(ROOT / "callers" / "callers.json", STAGING / "callers.json")
 

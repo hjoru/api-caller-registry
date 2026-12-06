@@ -8,11 +8,10 @@ terraform {
     }
   }
 
-  # 這份 state 也放在它自己管理的 bucket 裡（bucket 第一次要先用 AWS CLI 建，見 README）
+  # 這份 state 也放在它自己管理的 bucket 裡（bucket 第一次要先用 AWS CLI 建，見 adapter README）
+  # bucket 與 region 每個部署環境不同，init 時用 -backend-config 帶入（見 adapter README）
   backend "s3" {
-    bucket       = "api-caller-registry-tfstate-262969866776"
     key          = "bootstrap/terraform.tfstate"
-    region       = "ap-northeast-1"
     encrypt      = true
     use_lockfile = true
   }
@@ -23,7 +22,7 @@ provider "aws" {
 
   default_tags {
     tags = {
-      managed-by = "api-caller-registry"
+      managed-by = var.name
     }
   }
 }

@@ -2,6 +2,7 @@
 
   python scripts/on_call.py [--date YYYY-MM-DD]
 
+日期預設為 registry.config.json 時區的今天。
 印出值班人員的 GitHub 帳號（不含 @），並寫入 $GITHUB_OUTPUT 的 login。
 找不到值班人員時 login 為空字串，並印出 GitHub Actions warning，不讓流程失敗。
 """
@@ -10,13 +11,13 @@ from __future__ import annotations
 import argparse
 import os
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from pathlib import Path
-from zoneinfo import ZoneInfo
+
+import registry_config
 
 ROOT = Path(__file__).resolve().parents[1]
 ON_CALL_FILE = ROOT / "docs" / "ON_CALL.md"
-TZ = ZoneInfo("Asia/Taipei")
 ROW = re.compile(r"^\|\s*(\d{4}-\d{2}-\d{2})\s*\|\s*@?([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?)\s*\|\s*$")
 
 
@@ -40,7 +41,7 @@ def on_call(weeks: dict[date, str], day: date) -> str | None:
 
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("--date", type=date.fromisoformat, default=datetime.now(TZ).date())
+    p.add_argument("--date", type=date.fromisoformat, default=registry_config.today())
     args = p.parse_args()
 
     login = on_call(parse(ON_CALL_FILE.read_text()), args.date) or ""

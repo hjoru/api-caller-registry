@@ -1,0 +1,92 @@
+name: Adapter (AWS Lambda)
+
+# 把 callers/callers.json 部署到實際的 infra。由 CI（只檢查）與 Deploy（檢查後部署）呼叫。
+# 換成其他 infra 時，替換這個檔案與 adapters/ 下對應的目錄，CI 與 Deploy 不用改。
+# 需要的 repo variables：AWS_REGION、TF_STATE_BUCKET、AWS_DEPLOY_ROLE_ARN（見 adapters/aws-lambda/README.md）。
+on:
+  workflow_call:
+    inputs:
+      deploy:
+        description: true 時檢查通過後部署到 production
+        type: boolean
+        default: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+      # 檢查 Lambda 環境變數大小限制並打包
+      - run: python adapters/aws-lambda/scripts/build_lambda.py
+      - uses: hashicorp/setup-terraform@v4.0.1
+        with:
+          terraform_version: 1.17.2
+      - run: terraform fmt -check -recursive adapters/aws-lambda/infra
+      - name: Validate (不連 AWS、不讀 state)
+        run: |
+          for dir in adapters/aws-lambda/infra/app adapters/aws-lambda/infra/bootstrap; do
+            terraform -chdir=$dir init -backend=false -input=false
+            terraform -chdir=$dir validate
+          done
+
+  deploy:
+    if: inputs.deploy
+    needs: check
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      id-token: write   # OIDC 換 AWS 臨時憑證
+      contents: read
+    defaults:
+      run:
+        shell: bash
+        working-directory: adapters/aws-lambda/infra/app
+    env:
+      TF_VAR_region: ${{ vars.AWS_REGION }}
+    steps:
+      - name: Check repo variables
+        working-directory: .
+        env:
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+        run: |
+          missing=""
+          for v in AWS_REGION TF_STATE_BUCKET AWS_DEPLOY_ROLE_ARN; do
+            [ -n "${!v}" ] || missing="$missing $v"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::缺少 repo variables：$missing（見 adapters/aws-lambda/README.md）"
+            exit 1
+          fi
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python adapters/aws-lambda/scripts/build_lambda.py
+        working-directory: .
+
+      - uses: hashicorp/setup-terraform@v4.0.1
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - run: >-
+          terraform init -input=false
+          -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+          -backend-config="region=${{ vars.AWS_REGION }}"
+      - run: terraform plan -input=false -out=tfplan
+      - run: terraform apply -input=false tfplan
+      - name: Summary
+        run: |
+          echo "API URL: $(terraform output -raw api_url)hello" >> "$GITHUB_STEP_SUMMARY"
+          echo "ALLOWED_CALLERS: $(terraform output -raw allowed_callers)" >> "$GITHUB_STEP_SUMMARY"

@@ -3,7 +3,7 @@ data "aws_caller_identity" "current" {}
 locals {
   account_id = data.aws_caller_identity.current.account_id
   region     = var.region
-  prefix     = var.name_prefix
+  prefix     = "${var.name}-"
 }
 
 # ---------- Terraform state bucket ----------
@@ -67,24 +67,24 @@ data "aws_iam_policy_document" "deploy_trust" {
 }
 
 resource "aws_iam_role" "deploy" {
-  name                 = "GitHubActions-api-caller-registry-deploy"
-  description          = "GitHub Actions deploy role for hjoru/api-caller-registry (production env)"
+  name                 = "GitHubActions-${var.name}-deploy"
+  description          = "GitHub Actions deploy role for ${var.github_repository} (production env)"
   assume_role_policy   = data.aws_iam_policy_document.deploy_trust.json
   max_session_duration = 3600
 }
 
 # ---------- Lambda 讀 caller public key 的權限 ----------
-# key 由管理員用 scripts/set_caller_key.py 寫到 SSM；app 的 Lambda role 只能掛這個（和 basic execution）
+# key 由管理員用 adapters/aws-lambda/scripts/set_caller_key.py 寫到 SSM；app 的 Lambda role 只能掛這個（和 basic execution）
 resource "aws_iam_policy" "lambda_read_caller_keys" {
   name        = "${local.prefix}lambda-read-caller-keys"
-  description = "Allow api-caller-registry Lambda to read caller public keys from SSM"
+  description = "Allow ${var.name} Lambda to read caller public keys from SSM"
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
       Sid      = "ReadCallerPublicKeys"
       Effect   = "Allow"
       Action   = ["ssm:GetParameter"]
-      Resource = "arn:aws:ssm:${local.region}:${local.account_id}:parameter/api-caller-registry/*/callers/*"
+      Resource = "arn:aws:ssm:${local.region}:${local.account_id}:parameter/${var.name}/*/callers/*"
     }]
   })
 }

@@ -11,3 +11,6 @@ keys/
 *.tfstate.*
 *.tfplan
 tfplan
+# Terraform 本機設定（每個部署環境不同）
+backend.hcl
+terraform.tfvars

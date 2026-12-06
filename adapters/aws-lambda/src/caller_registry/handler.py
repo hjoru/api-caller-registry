@@ -7,7 +7,7 @@ JWT 規格（caller 端用自己的 private key 簽）：
   aud    : JWT_AUDIENCE（預設 api-caller-registry）
   iat/exp: 必填，有效期不能超過 JWT_MAX_LIFETIME_SECONDS
 
-Public key 不放在 repo，由管理員用 scripts/set_caller_key.py 寫到 SSM Parameter Store：
+Public key 不放在 repo，由管理員用 adapters/aws-lambda/scripts/set_caller_key.py 寫到 SSM Parameter Store：
   {KEY_PARAMETER_PREFIX}/{caller id}/public-key
 Lambda 會快取 KEY_CACHE_SECONDS 秒，換 key 不用重新部署。
 
@@ -27,7 +27,7 @@ from typing import Any
 
 import jwt
 
-from caller_registry.registry import DEFAULT_CALLERS_FILE, InvalidPublicKey, load_callers, parse_public_key
+from caller_registry.keys import DEFAULT_CALLERS_FILE, InvalidPublicKey, load_callers, parse_public_key
 
 LEEWAY_SECONDS = 30
 logger = logging.getLogger()
