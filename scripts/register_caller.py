@@ -115,8 +115,9 @@ def parse_response(text: str) -> dict:
 
 
 def nfkc(entry: dict) -> str:
-    """gh aw 會對 agent 輸出做 Unicode NFKC 正規化，比對既有資料時兩邊都做。"""
-    return unicodedata.normalize("NFKC", json.dumps(entry, sort_keys=True, ensure_ascii=False))
+    """gh aw 會對 agent 輸出做 Unicode NFKC 正規化、把 @mention 用反引號包起來，比對既有資料時兩邊都還原。"""
+    text = unicodedata.normalize("NFKC", json.dumps(entry, sort_keys=True, ensure_ascii=False))
+    return re.sub(r"`+(@[A-Za-z0-9-]+)`+", r"\1", text)
 
 
 def verify(old: list[dict], new: list[dict], owner: str, today: str, requested_id: str) -> dict:

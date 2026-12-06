@@ -69,8 +69,8 @@ def normalize(doc: str) -> list[str]:
     out = []
     for line in doc.splitlines():
         line = line.strip()
-        # gh aw 會把 agent 輸出中的 @mention 包成 `@name`，避免通知到人
-        line = re.sub(r"`(@[A-Za-z0-9-]+)`", r"\1", line)
+        # gh aw 會把 agent 輸出中的 @mention 用反引號包起來（實際是 ``@name``），避免通知到人
+        line = re.sub(r"`+(@[A-Za-z0-9-]+)`+", r"\1", line)
         if line.startswith("|"):
             if re.fullmatch(r"\|(\s*:?-+:?\s*\|)+", line):
                 line = "|" + "---|" * (line.count("|") - 1)

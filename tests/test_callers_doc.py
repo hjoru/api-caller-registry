@@ -97,7 +97,7 @@ def test_repo_doc_is_canonical_format():
 
 def test_model_date_and_mention_wrapping_are_ignored(env):
     """gh aw 會把 @mention 包成 `@name`；模型給的日期也不採用，寫入的一律是標準內容。"""
-    text = expected(date="1999-01-01").replace("@alice", "`@alice`")
+    text = expected(date="1999-01-01").replace("@alice", "`@alice`").replace("@bob", "``@bob``")
     env.apply(text)
     assert env.doc_file.read_text() == expected()
 

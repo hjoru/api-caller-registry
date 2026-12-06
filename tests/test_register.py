@@ -166,3 +166,11 @@ def test_nfkc_normalized_existing_entry_is_kept_verbatim(env):
     saved = {c["id"]: c for c in env.callers()}
     assert saved["old-svc"] == original
     assert saved["my-svc"] == new_entry()
+
+
+def test_mention_wrapped_existing_entry_is_kept_verbatim(env):
+    """gh aw 會把 @mention 包成 ``@name``；既有資料仍視為未修改。"""
+    original = {**EXISTING, "description": "ask @bob"}
+    env.callers_file.write_text(json.dumps({"callers": [original]}))
+    env.respond(ok([new_entry(), {**original, "description": "ask ``@bob``"}]))
+    assert {c["id"]: c for c in env.callers()}["old-svc"] == original
