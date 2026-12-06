@@ -16,6 +16,7 @@ permissions:
   contents: write
   pull-requests: write
   issues: write
+  models: read      # GitHub Models（免費額度）
 
 concurrency:
   # 同一時間只處理一筆註冊，避免兩個 PR 同時改 callers.json 互相衝突
@@ -37,15 +38,42 @@ jobs:
 
       - run: pip install -r src/requirements.txt
 
-      - name: Update callers.json
-        id: register
+      - name: Prepare request
         # 所有使用者輸入都透過 env 傳入，不直接內插到 shell，避免 script injection
+        run: |
+          {
+            echo "REG_DATE=$(TZ=Asia/Taipei date +%F)"
+            echo "REQUESTER=${REQUESTER_LOGIN}"
+          } >> "$GITHUB_ENV"
+        env:
+          REQUESTER_LOGIN: ${{ github.event.issue.user.login || github.actor }}
+
+      - name: Build prompt
         env:
           ISSUE_BODY: ${{ github.event.issue.body }}
           CALLER_ID: ${{ inputs.caller_id }}
           CALLER_DESCRIPTION: ${{ inputs.description }}
-          REQUESTER: ${{ github.event.issue.user.login || github.actor }}
-        run: python scripts/register_caller.py
+        run: python scripts/register_caller.py prompt --out build/register-prompt.txt
+
+      - name: Ask GitHub Models to update callers.json
+        id: ai
+        uses: actions/ai-inference@v2.1.1
+        with:
+          provider: github-models
+          model: openai/gpt-4.1-mini
+          temperature: "0"
+          max-completion-tokens: "8000"
+          system-prompt-file: .github/prompts/register-caller-system.md
+          prompt-file: build/register-prompt.txt
+
+      - name: Validate model output and update callers.json
+        id: register
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          CALLER_ID: ${{ inputs.caller_id }}
+          CALLER_DESCRIPTION: ${{ inputs.description }}
+          RESPONSE_FILE: ${{ steps.ai.outputs.response-file }}
+        run: python scripts/register_caller.py apply "$RESPONSE_FILE"
 
       - name: Create pull request
         id: cpr

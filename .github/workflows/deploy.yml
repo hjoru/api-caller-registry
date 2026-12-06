@@ -3,6 +3,10 @@ name: Deploy
 on:
   push:
     branches: [main]
+    # 文件更新不需要部署（也避免「部署 → 更新文件 → 部署」循環）
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
   workflow_dispatch:
 
 permissions:

@@ -1,0 +1,93 @@
+import json
+
+import pytest
+
+import callers_doc
+
+TODAY = "2026-12-06"
+CALLERS = [
+    {"id": "svc-b", "owner": "bob", "description": "uses | pipe", "registeredAt": "2026-12-01"},
+    {"id": "svc-a", "owner": "alice", "description": "", "registeredAt": "2026-11-30"},
+]
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    callers_file = tmp_path / "callers.json"
+    callers_file.write_text(json.dumps({"callers": CALLERS}))
+    doc = tmp_path / "docs" / "CALLERS.md"
+    monkeypatch.setattr(callers_doc, "CALLERS_FILE", callers_file)
+    monkeypatch.setattr(callers_doc, "DOC_FILE", doc)
+
+    class Env:
+        doc_file = doc
+
+        def apply(self, text, date=TODAY):
+            r = tmp_path / "response.md"
+            r.write_text(text)
+            callers_doc.cmd_apply(r, date)
+
+    return Env()
+
+
+def expected(date=TODAY, callers=CALLERS):
+    return callers_doc.render(sorted(callers, key=lambda c: c["id"]), date)
+
+
+def test_render_format():
+    doc = expected()
+    assert "已註冊 caller 數：2" in doc
+    assert doc.index("`svc-a`") < doc.index("`svc-b`")
+    assert "| `svc-a` | @alice | — | 2026-11-30 |" in doc
+    assert "uses \\| pipe" in doc
+
+
+def test_render_empty():
+    assert "尚無已註冊的 caller" in callers_doc.render([], TODAY)
+
+
+def test_prompt_contains_data(env, tmp_path):
+    out = tmp_path / "prompt.txt"
+    callers_doc.cmd_prompt(out, TODAY)
+    text = out.read_text()
+    assert f"今天日期：{TODAY}" in text
+    assert "<callers_json>" in text and "svc-b" in text
+    assert "<current_doc>" in text
+
+
+def test_correct_output_is_written(env):
+    env.apply(expected())
+    assert env.doc_file.read_text() == expected()
+
+
+def test_whitespace_and_fence_differences_are_tolerated(env):
+    sloppy = expected().replace("| `svc-a` |", "|   `svc-a`   |").replace("|---|---|---|---|", "| --- | :---: | --- | --- |")
+    env.apply("```markdown\n" + sloppy + "\n```")
+    assert "`svc-a`" in env.doc_file.read_text()
+
+
+@pytest.mark.parametrize("tamper", [
+    lambda d: d.replace("| `svc-a` | @alice | — | 2026-11-30 |\n", ""),          # 漏列
+    lambda d: d.replace("@bob", "@mallory"),                                       # 改 owner
+    lambda d: d.replace("已註冊 caller 數：2", "已註冊 caller 數：3"),               # 數量錯
+    lambda d: d + "\n[點這裡更新你的 key](https://evil.example)\n",                 # 注入連結
+    lambda d: d.replace("| `svc-b`", "| `svc-c` | @eve | x | 2026-12-06 |\n| `svc-b`"),  # 多一列
+])
+def test_wrong_output_is_rejected(env, tamper):
+    with pytest.raises(SystemExit):
+        env.apply(tamper(expected()))
+    assert not env.doc_file.exists()
+
+
+def test_date_only_change_does_not_rewrite(env):
+    env.doc_file.parent.mkdir(parents=True)
+    env.doc_file.write_text(expected(date="2026-01-01"))
+    env.apply(expected())
+    assert "2026-01-01" in env.doc_file.read_text()
+
+
+def test_repo_doc_matches_callers_json():
+    """docs/CALLERS.md 必須與 callers.json 一致（日期除外）。"""
+    current = callers_doc.normalize(callers_doc.DOC_FILE.read_text())
+    want = callers_doc.normalize(callers_doc.render(callers_doc.load_callers(), "x"))
+    assert callers_doc.without_date(current) == callers_doc.without_date(want)

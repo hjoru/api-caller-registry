@@ -1,0 +1,63 @@
+name: Update callers doc
+
+# 部署成功後，請 GitHub Models 依 callers/callers.json 更新 docs/CALLERS.md，並開 PR
+on:
+  workflow_run:
+    workflows: [Deploy]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  models: read      # GitHub Models（免費額度）
+
+concurrency:
+  group: update-callers-doc
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: echo "DOC_DATE=$(TZ=Asia/Taipei date +%F)" >> "$GITHUB_ENV"
+
+      - run: python scripts/callers_doc.py prompt --out build/callers-doc-prompt.txt
+
+      - name: Ask GitHub Models to update the doc
+        id: ai
+        uses: actions/ai-inference@v2.1.1
+        with:
+          provider: github-models
+          model: openai/gpt-4.1-mini
+          temperature: "0"
+          max-completion-tokens: "8000"
+          system-prompt-file: .github/prompts/callers-doc-system.md
+          prompt-file: build/callers-doc-prompt.txt
+
+      - name: Validate model output and write docs/CALLERS.md
+        env:
+          RESPONSE_FILE: ${{ steps.ai.outputs.response-file }}
+        run: python scripts/callers_doc.py apply "$RESPONSE_FILE"
+
+      - name: Create pull request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: docs/update-callers
+          delete-branch: true
+          add-paths: docs/CALLERS.md
+          commit-message: "docs: update registered callers"
+          title: "docs: 更新已註冊 caller 清單"
+          body: |
+            由 GitHub Models 依 `callers/callers.json` 更新 `docs/CALLERS.md`。
+            內容已與 `callers.json` 逐筆比對過，一致才會開這個 PR。

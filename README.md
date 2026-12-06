@@ -1,6 +1,6 @@
 # api-caller-registry
 
-透過 GitHub Actions 自助註冊 API caller，自動發 PR 修改 infra。Caller 用自己的 private key 簽 JWT 呼叫 API；Lambda 依環境變數 `ALLOWED_CALLERS` 判斷是否放行，再用該 caller 的 public key 驗證 JWT。未註冊或還沒設定 key 的 caller 一律回 `403`。
+透過 GitHub Actions 自助註冊 API caller：由 AI（GitHub Models）依 prompt 規則更新設定檔並自動發 PR，部署後再由 AI 更新已註冊 caller 文件。Caller 用自己的 private key 簽 JWT 呼叫 API；Lambda 依環境變數 `ALLOWED_CALLERS` 判斷是否放行，再用該 caller 的 public key 驗證 JWT。未註冊或還沒設定 key 的 caller 一律回 `403`。
 
 Lambda 與腳本用 Python 3.12，infra 用 Terraform。
 
@@ -14,17 +14,26 @@ Caller 開 issue（Register API caller 表單：只填 Caller ID 與說明）
 或手動觸發 workflow_dispatch
         │
         ▼
-register-caller.yml ── 驗證 caller id 格式、是否重複、4KB 上限
-        │               └─ 失敗 → 在 issue 留言說明原因
+register-caller.yml
+  1. 先擋明顯不合法的申請（id 格式錯誤、重複）
+  2. GitHub Models 依 .github/prompts/register-caller-system.md
+     讀申請內容與 callers.json，產出新的 callers.json（或拒絕原因）
+  3. 腳本驗證 AI 產出（見下方「AI 產出的驗證」），通過才寫入
+  └─ 任何一步失敗 → 在 issue 留言說明原因
+        │
         ▼
-更新 callers/callers.json → 開 PR
+開 PR（只改 callers/callers.json）
         │
         ▼
 管理員核准並 merge 到 main
         │
         ▼
 deploy.yml ── terraform apply：caller id 加入 ALLOWED_CALLERS
-             （此時 caller 呼叫 API 仍會收到 403：還沒有 key）
+        │      （此時 caller 呼叫 API 仍會收到 403：還沒有 key）
+        ▼
+update-callers-doc.yml（Deploy 成功後觸發）
+  GitHub Models 依 .github/prompts/callers-doc-system.md 更新 docs/CALLERS.md
+  → 腳本逐筆比對 callers.json，一致才開 PR
 
 【Key 交換：管理員與 caller 私下進行】
 管理員與 caller 私下溝通，取得 caller 的 public key
@@ -38,6 +47,27 @@ deploy.yml ── terraform apply：caller id 加入 ALLOWED_CALLERS
 ```
 
 Public key 不會出現在 issue、PR 或 git 歷史裡。
+
+已註冊完成（已部署到 `ALLOWED_CALLERS`）的 caller 清單見 [docs/CALLERS.md](docs/CALLERS.md)。
+
+## AI 產出的驗證
+
+兩個 AI 步驟都用 GitHub Models（`actions/ai-inference`，`openai/gpt-4.1-mini`，temperature 0），
+透過內建的 `GITHUB_TOKEN`（`models: read`）呼叫，不需要額外的 API key，使用免費額度。
+
+AI 只負責依 prompt 解讀與產出內容，**不直接被信任**。申請內容（issue）是外部輸入，可能夾帶 prompt injection，
+所以每次產出都由腳本強制檢查，不通過就不會寫檔、不會開 PR：
+
+| 步驟 | Prompt | 腳本強制檢查 |
+|---|---|---|
+| 更新 `callers.json` | `.github/prompts/register-caller-system.md` | 既有 caller 不得修改或刪除；只能新增剛好一筆；id 必須等於申請表單填的 Caller ID；owner 必須是開 issue 的人（取自 GitHub event，不由 AI 決定）；`registeredAt` 必須是當天；不得有額外欄位（例如 key）；description 單行且不超過 200 字 |
+| 更新 `docs/CALLERS.md` | `.github/prompts/callers-doc-system.md` | 與 `callers.json` 推導出的內容逐行比對（忽略空白與表格對齊），漏列、改字、多出任何內容（例如被注入的連結）都會失敗；只有日期變動時不更新 |
+
+要調整 AI 的行為，修改 `.github/prompts/` 裡的 prompt 即可；若改變了輸出格式，也要同步調整
+`scripts/register_caller.py` 或 `scripts/callers_doc.py` 裡的檢查。
+
+免費額度有每日次數限制。超過時 workflow 會失敗，等額度恢復後，在 Actions 頁面手動重跑
+（`update-callers-doc.yml` 也可以用 workflow_dispatch 觸發），或修改 issue 內容讓註冊流程重試。
 
 ## JWT 規格
 
@@ -86,15 +116,18 @@ Lambda 會快取 key 300 秒（`infra/app` 的 `key_cache_seconds`），所以�
 
 | 路徑 | 用途 |
 |---|---|
-| `callers/callers.json` | 已註冊的 caller 清單（不含 key） |
+| `callers/callers.json` | 已註冊的 caller 清單（不含 key），infra 的設定來源 |
+| `docs/CALLERS.md` | 已註冊完成的 caller 文件（由 AI 自動更新，請勿手動編輯） |
+| `.github/prompts/` | 兩個 AI 步驟的 system prompt |
 | `src/caller_registry/handler.py` | Lambda：JWT 驗證與授權，從 SSM 讀 public key |
 | `src/caller_registry/registry.py` | callers.json 讀寫與驗證、public key 解析（共用） |
-| `scripts/register_caller.py` | Action 用來新增 caller |
+| `scripts/register_caller.py` | 註冊流程：產生給 AI 的 prompt、驗證 AI 產出並寫入 callers.json |
+| `scripts/callers_doc.py` | 文件流程：產生給 AI 的 prompt、驗證 AI 產出並寫入 docs/CALLERS.md |
 | `scripts/set_caller_key.py` | 管理員用來設定、查看、撤銷 caller 的 public key |
 | `scripts/build_lambda.py` | 打包 `build/lambda.zip`（含 Linux 版 cryptography wheel，zip 內容固定可重現） |
 | `infra/app/` | Terraform：Lambda、IAM role、Log group、HTTP API（由 GitHub Actions 部署） |
 | `infra/bootstrap/` | Terraform：state bucket、GitHub OIDC provider、deploy role、Lambda 讀 key 的 policy（管理員在本機執行） |
-| `.github/workflows/` | register / CI / deploy |
+| `.github/workflows/` | register-caller / CI / deploy / update-callers-doc |
 
 ## Terraform 結構
 
@@ -139,6 +172,7 @@ Lambda 執行 role 只能掛 `AWSLambdaBasicExecutionRole` 和 bootstrap 建立�
 
 ## 注意事項
 
+- 只改到 `docs/` 或 `*.md` 的 push 不會觸發 Deploy，所以 merge 文件更新的 PR 不會重新部署，也不會再觸發一次文件更新。
 - Lambda 所有環境變數合計上限 4KB。`ALLOWED_CALLERS` 只放 id，validate 會在超過 3500 bytes 時擋下；public key 在 SSM，不佔 env。caller 很多時可以改存 SSM Parameter Store 或 DynamoDB。
 - Token 在有效期內可以重複使用。建議 caller 簽短效 token；需要防 replay 的話可以再加 `jti` 檢查。
 - `403` 跟 `401` 的差別會讓外部知道某個 `iss` 有沒有註冊。caller id 本來就公開在 repo 裡，所以這裡不視為問題。
