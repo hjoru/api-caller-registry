@@ -1,8 +1,13 @@
 build/
-cdk.out/
 .venv/
 __pycache__/
 .pytest_cache/
 keys/
 *.pem
 .DS_Store
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan

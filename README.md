@@ -2,7 +2,7 @@
 
 透過 GitHub Actions 自助註冊 API caller，自動發 PR 修改 infra。Caller 用自己的 private key 簽 JWT 呼叫 API；Lambda 用註冊的 public key 驗證 JWT，再依環境變數 `ALLOWED_CALLERS` 判斷是否放行，未註冊就回 `403`。
 
-全部用 Python：Lambda (Python 3.12)、GitHub Action 腳本、infra (AWS CDK Python)。
+Lambda 與 GitHub Action 腳本用 Python 3.12，infra 用 Terraform。
 
 ## Flow
 
@@ -23,8 +23,8 @@ register-caller.yml ── 驗證 caller id、public key（型別/強度）、ow
 Reviewer 核准並 merge 到 main
         │
         ▼
-deploy.yml ── build_lambda.py 打包（含 callers.json 與 public keys）
-        │      └─ cdk deploy：ALLOWED_CALLERS = callers.json 中所有 id
+deploy.yml ── build_lambda.py 打包成 zip（含 callers.json 與 public keys）
+        │      └─ terraform apply：ALLOWED_CALLERS = callers.json 中所有 id
         ▼
 Lambda 驗證 JWT
 ```
@@ -74,30 +74,51 @@ curl -H "Authorization: Bearer $TOKEN" https://<api-id>.execute-api.<region>.ama
 | `src/caller_registry/registry.py` | callers.json 讀寫與驗證（共用） |
 | `scripts/register_caller.py` | Action 用來新增 caller 或換 key |
 | `scripts/caller_token.py` | caller 用來產生 key pair、簽 JWT |
-| `scripts/build_lambda.py` | 打包 Lambda（含 Linux 版 cryptography wheel） |
-| `infra/` | AWS CDK (Python)：Lambda + HTTP API |
+| `scripts/build_lambda.py` | 打包 `build/lambda.zip`（含 Linux 版 cryptography wheel，zip 內容固定可重現） |
+| `infra/app/` | Terraform：Lambda、IAM role、Log group、HTTP API（由 GitHub Actions 部署） |
+| `infra/bootstrap/` | Terraform：state bucket、GitHub OIDC provider、deploy role（管理員在本機執行） |
 | `.github/workflows/` | register / CI / deploy |
+
+## Terraform 結構
+
+兩份設定，state 都放在 S3（`use_lockfile` 用 S3 原生鎖，不需要 DynamoDB）：
+
+| 目錄 | 管理什麼 | 誰執行 | state key |
+|---|---|---|---|
+| `infra/bootstrap` | state bucket、GitHub OIDC provider、deploy role 與它的權限 | 管理員，本機手動 | `bootstrap/terraform.tfstate` |
+| `infra/app` | Lambda、Lambda 執行 role、Log group、HTTP API | GitHub Actions（merge 到 main） | `app/prod/terraform.tfstate` |
+
+Deploy role 只能操作名稱以 `api-caller-registry-` 開頭的 Lambda、IAM role、log group，以及 HTTP API 和 `app/*` 的 state；
+Lambda 執行 role 只能掛 `AWSLambdaBasicExecutionRole`。之後 app 要用新的 AWS 服務時，要先在 `infra/bootstrap/main.tf` 補權限並 apply。
 
 ## 初次設定
 
 1. Settings → Actions → General：勾選 **Allow GitHub Actions to create and approve pull requests**。
 2. 建立 label `caller-registration`。
-3. 建立 CloudFormation 執行用的限縮權限 policy，再用它做 CDK bootstrap（不給 CloudFormation AdministratorAccess）：
+3. 用 AWS CLI 建立 state bucket（只有這一步不在 Terraform 裡，因為 Terraform 需要先有地方存 state）：
    ```bash
-   ACCT=<account id>; REGION=ap-northeast-1
-   sed -e "s/ACCOUNT_ID/${ACCT}/g" -e "s/REGION/${REGION}/g" infra/cfn-exec-policy.json > /tmp/cfn-exec.json
-   aws iam create-policy --policy-name api-caller-registry-cfn-exec --policy-document file:///tmp/cfn-exec.json
-   npx aws-cdk@2.1032.0 bootstrap aws://${ACCT}/${REGION} \
-     --cloudformation-execution-policies arn:aws:iam::${ACCT}:policy/api-caller-registry-cfn-exec
+   B=api-caller-registry-tfstate-<account id>; R=ap-northeast-1
+   aws s3api create-bucket --bucket $B --region $R --create-bucket-configuration LocationConstraint=$R
+   aws s3api put-bucket-versioning --bucket $B --versioning-configuration Status=Enabled
    ```
-   stack 之後要用到新的 AWS 服務時，記得一起更新 `infra/cfn-exec-policy.json` 和 IAM 裡的 policy version。
-4. 建立 GitHub OIDC provider，以及 deploy role `GitHubActions-api-caller-registry-deploy`：
-   - trust：`token.actions.githubusercontent.com`，`sub` = `repo:hjoru@40157987/api-caller-registry@1484830373:environment:production`（新 repo 預設用帶 owner/repo ID 的 immutable subject，可用 `gh api repos/<owner>/<repo>/actions/oidc/customization/sub` 查 prefix）
-   - 權限：只能 `sts:AssumeRole` / `sts:TagSession` 到 `cdk-hnb659fds-{deploy,file-publishing,image-publishing,lookup}-role-<account>-*`
-   - 把 role ARN 設成 repo variable `AWS_DEPLOY_ROLE_ARN`（可選 `AWS_REGION`，預設 `ap-northeast-1`）
-5. 建立 `production` environment，可以加 required reviewers。
-6. （建議）用 GitHub App token 或 PAT 設定 secret `REGISTRY_BOT_TOKEN`。用預設 `GITHUB_TOKEN` 開的 PR 不會觸發 CI。
-7. 為 `main` 開 branch protection，要求 PR 經過 review，這一步才是真正的核准關卡。
+   換帳號時，要一起改 `infra/*/versions.tf` 的 `bucket` 和 `infra/bootstrap/variables.tf` 的預設值。
+4. 查 GitHub OIDC 的 subject prefix，填到 `infra/bootstrap/variables.tf` 的 `github_oidc_subject`：
+   ```bash
+   gh api repos/<owner>/<repo>/actions/oidc/customization/sub
+   # 新 repo 會是 repo:<owner>@<owner id>/<repo>@<repo id>，再加上 :environment:production
+   ```
+5. 用管理員權限執行 bootstrap：
+   ```bash
+   cd infra/bootstrap
+   terraform init
+   terraform apply
+   ```
+   `imports.tf` 會接管已經存在的資源；全新帳號請先刪掉這個檔案。
+6. 把 output 的 `deploy_role_arn` 設成 repo variable：
+   `gh variable set AWS_DEPLOY_ROLE_ARN -b <arn>`（可選 `AWS_REGION`，預設 `ap-northeast-1`）。
+7. 建立 `production` environment，可以加 required reviewers。
+8. （建議）用 GitHub App token 或 PAT 設定 secret `REGISTRY_BOT_TOKEN`。用預設 `GITHUB_TOKEN` 開的 PR 不會觸發 CI。
+9. 為 `main` 開 branch protection，要求 PR 經過 review，這一步才是真正的核准關卡。
 
 ## 注意事項
 
@@ -112,6 +133,8 @@ python3.12 -m venv .venv && . .venv/bin/activate
 pip install -r requirements-dev.txt
 pytest -q
 python scripts/build_lambda.py
-npx aws-cdk@2.1032.0 synth
-npx aws-cdk@2.1032.0 deploy --context stage=dev
+
+cd infra/app
+terraform init
+terraform plan        # 看會改什麼；正式部署交給 GitHub Actions
 ```

@@ -17,6 +17,9 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     environment: production
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -24,15 +27,24 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: requirements-dev.txt
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
       - run: pip install -r requirements-dev.txt
       - run: python scripts/validate_callers.py
       - run: pytest -q
       - run: python scripts/build_lambda.py
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION || 'ap-northeast-1' }}
-      - run: npx --yes aws-cdk@2.1032.0 deploy --context stage=prod --require-approval never
+
+      - run: terraform -chdir=infra/app init -input=false
+      - run: terraform -chdir=infra/app plan -input=false -out=tfplan
+      - run: terraform -chdir=infra/app apply -input=false tfplan
+      - name: Summary
+        run: |
+          echo "API URL: $(terraform -chdir=infra/app output -raw api_url)hello" >> "$GITHUB_STEP_SUMMARY"
+          echo "ALLOWED_CALLERS: $(terraform -chdir=infra/app output -raw allowed_callers)" >> "$GITHUB_STEP_SUMMARY"

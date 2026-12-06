@@ -1,4 +1,2 @@
 -r src/requirements.txt
-aws-cdk-lib==2.210.0
-constructs==10.4.2
 pytest==8.3.5
