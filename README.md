@@ -8,46 +8,43 @@ Lambda 與腳本用 Python 3.12，infra 用 Terraform。
 
 ```mermaid
 flowchart TD
-    A(["Caller 開 issue<br/>Register API caller 表單：Caller ID + 說明"])
+    A(["申請人開 issue<br/>填寫 Caller ID 與用途"])
+    B["AI 處理註冊申請"]
+    C["開 PR，tag 值班人員 review"]
+    D["值班人員審核並 merge"]
+    E["通知值班人員<br/>聯絡申請人設定 key"]
+    F["部署"]
+    G["AI 更新已註冊 caller 文件"]
+    Z(["Caller 可以呼叫 API"])
+    R["在 issue 回覆拒絕原因"]
 
-    subgraph REG["register-caller.md（gh aw）"]
-        R1["前置步驟：腳本整理申請資料<br/>申請人、日期、申請內容、callers.json"]
-        R2["Gemini agent（沙箱、唯讀）<br/>依 prompt 產出新的 callers.json 或拒絕原因<br/>用 submit_registration 送出"]
-        R3{"safe-output job<br/>腳本驗證 AI 產出"}
-        R1 --> R2 --> R3
-    end
+    callers[("callers.json<br/>已註冊 caller 清單")]
+    oncall[("ON_CALL.md<br/>每週值班人員")]
+    doc[("CALLERS.md<br/>已註冊 caller 文件")]
 
-    A --> R1
-    R3 -- 不通過 --> F["在 issue 留言說明原因"]
-    R3 -- 通過 --> PR["開 PR（只改 callers/callers.json）<br/>請本週值班人員 review 並 tag"]
-
-    OC[("docs/ON_CALL.md<br/>每週值班人員")]
-    OC -. 查值班人員 .-> PR
-
-    PR --> M{"管理員核准<br/>merge 到 main"}
-    M --> N["notify-on-call.yml<br/>在 PR 留言 @值班人員<br/>提醒部署後聯絡申請人設定 key"]
-    OC -. 查值班人員 .-> N
-    M --> D["deploy.yml<br/>terraform apply：caller id 加入 ALLOWED_CALLERS"]
-
-    subgraph DOC["update-callers-doc.md（gh aw，Deploy 成功後觸發）"]
-        U1["Gemini agent 依 prompt 產出 docs/CALLERS.md<br/>用 submit_callers_doc 送出"]
-        U2{"safe-output job<br/>逐行比對 callers.json"}
-        U1 --> U2
-    end
-
-    D --> U1
-    U2 -- 一致且有變化 --> C["直接 commit 到 main（不開 PR）"]
-    U2 -- 不一致 --> X["workflow 失敗，不寫入"]
+    A --> B
+    callers -. 讀取 .-> B
+    B -- 申請不合規則 --> R
+    B -- 產出新的 callers.json --> C
+    oncall -. 讀取 .-> C
+    C --> D
+    D --> E
+    oncall -. 讀取 .-> E
+    D --> F
+    F --> Z
+    F --> G
+    callers -. 讀取 .-> G
+    G -- 產出 --> doc
 
     classDef ai fill:#ede7f6,stroke:#7e57c2,color:#311b92
-    classDef check fill:#fff3e0,stroke:#fb8c00,color:#e65100
-    classDef bad fill:#ffebee,stroke:#e53935,color:#b71c1c
-    class R2,U1 ai
-    class R3,U2,M check
-    class F,X bad
+    classDef person fill:#e3f2fd,stroke:#1e88e5,color:#0d47a1
+    classDef file fill:#f1f8e9,stroke:#7cb342,color:#33691e
+    class B,G ai
+    class A,D person
+    class callers,oncall,doc file
 ```
 
-紫色是 AI（Gemini）步驟，橘色是把關點（腳本驗證或人工核准），紅色是失敗時的結果。
+紫色是 AI 處理的步驟，藍色是人做的事，綠色是流程讀取或產出的文件。AI 的產出都會先經過腳本檢查才生效，細節見下方「AI 產出的驗證」。
 
 已註冊完成（已部署到 `ALLOWED_CALLERS`）的 caller 清單見 [docs/CALLERS.md](docs/CALLERS.md)。
 
