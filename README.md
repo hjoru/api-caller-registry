@@ -6,33 +6,48 @@ Lambda 與腳本用 Python 3.12，infra 用 Terraform。
 
 ## Flow
 
+```mermaid
+flowchart TD
+    A(["Caller 開 issue<br/>Register API caller 表單：Caller ID + 說明"])
+
+    subgraph REG["register-caller.md（gh aw）"]
+        R1["前置步驟：腳本整理申請資料<br/>申請人、日期、申請內容、callers.json"]
+        R2["Gemini agent（沙箱、唯讀）<br/>依 prompt 產出新的 callers.json 或拒絕原因<br/>用 submit_registration 送出"]
+        R3{"safe-output job<br/>腳本驗證 AI 產出"}
+        R1 --> R2 --> R3
+    end
+
+    A --> R1
+    R3 -- 不通過 --> F["在 issue 留言說明原因"]
+    R3 -- 通過 --> PR["開 PR（只改 callers/callers.json）<br/>請本週值班人員 review 並 tag"]
+
+    OC[("docs/ON_CALL.md<br/>每週值班人員")]
+    OC -. 查值班人員 .-> PR
+
+    PR --> M{"管理員核准<br/>merge 到 main"}
+    M --> N["notify-on-call.yml<br/>在 PR 留言 @值班人員<br/>提醒部署後聯絡申請人設定 key"]
+    OC -. 查值班人員 .-> N
+    M --> D["deploy.yml<br/>terraform apply：caller id 加入 ALLOWED_CALLERS"]
+
+    subgraph DOC["update-callers-doc.md（gh aw，Deploy 成功後觸發）"]
+        U1["Gemini agent 依 prompt 產出 docs/CALLERS.md<br/>用 submit_callers_doc 送出"]
+        U2{"safe-output job<br/>逐行比對 callers.json"}
+        U1 --> U2
+    end
+
+    D --> U1
+    U2 -- 一致且有變化 --> C["直接 commit 到 main（不開 PR）"]
+    U2 -- 不一致 --> X["workflow 失敗，不寫入"]
+
+    classDef ai fill:#ede7f6,stroke:#7e57c2,color:#311b92
+    classDef check fill:#fff3e0,stroke:#fb8c00,color:#e65100
+    classDef bad fill:#ffebee,stroke:#e53935,color:#b71c1c
+    class R2,U1 ai
+    class R3,U2,M check
+    class F,X bad
 ```
-Caller 開 issue（Register API caller 表單：只填 Caller ID 與說明）
-        │
-        ▼
-register-caller.md（gh aw）
-  1. 前置步驟：腳本整理申請資料（申請人、日期、申請內容、callers.json）
-  2. Gemini agent（沙箱內，只能讀這份資料）依 prompt 產出新的 callers.json（或拒絕原因），
-     透過 submit_registration 工具送出
-  3. safe-output job：先擋明顯不合法的申請（id 格式錯誤、重複），
-     再驗證 AI 產出（見下方「AI 產出的驗證」），通過才寫入
-  └─ 驗證失敗 → 在 issue 留言說明原因
-        │
-        ▼
-開 PR（只改 callers/callers.json），請本週值班人員 review 並在 PR 說明 tag（依 docs/ON_CALL.md）
-        │
-        ▼
-管理員核准並 merge 到 main
-        │
-        ├─▶ notify-on-call.yml：在 PR 留言 @ 本週值班人員，提醒部署後聯絡申請人設定 key
-        ▼
-deploy.yml ── terraform apply：caller id 加入 ALLOWED_CALLERS
-        │
-        ▼
-update-callers-doc.md（gh aw，Deploy 成功後觸發）
-  Gemini agent 依 prompt 產出 docs/CALLERS.md，透過 submit_callers_doc 工具送出
-  → safe-output job 逐行比對 callers.json，一致才直接 commit 到 main（不開 PR）
-```
+
+紫色是 AI（Gemini）步驟，橘色是把關點（腳本驗證或人工核准），紅色是失敗時的結果。
 
 已註冊完成（已部署到 `ALLOWED_CALLERS`）的 caller 清單見 [docs/CALLERS.md](docs/CALLERS.md)。
 
