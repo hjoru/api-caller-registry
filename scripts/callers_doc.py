@@ -49,7 +49,7 @@ def render(callers: list[dict], doc_date: str) -> str:
         "",
         f"已註冊 caller 數：{len(callers)}",
         "",
-        "| Caller ID | Owner | 說明 | 註冊日期 |",
+        "| Caller ID | 聯絡窗口 | 說明 | 註冊日期 |",
         "|---|---|---|---|",
     ]
     if not callers:
@@ -80,6 +80,18 @@ def normalize(doc: str) -> list[str]:
         out.append(line)
     # 連續空行視為一行
     return [l for i, l in enumerate(out) if l or (i > 0 and out[i - 1])]
+
+
+def documented_ids(lines: list[str]) -> set[str]:
+    """文件表格裡已列出的 caller id。"""
+    return {m.group(1) for l in lines if (m := re.match(r"^\| `([^`]+)` \|", l))}
+
+
+def set_output(key: str, value: str) -> None:
+    out = os.environ.get("GITHUB_OUTPUT")
+    if out:
+        with open(out, "a") as f:
+            f.write(f"{key}<<__EOF__\n{value}\n__EOF__\n")
 
 
 def without_date(lines: list[str]) -> list[str]:
@@ -120,10 +132,15 @@ def cmd_apply(response: Path, doc_date: str) -> None:
     current = normalize(DOC_FILE.read_text()) if DOC_FILE.exists() else []
     if without_date(current) == expected:
         print("caller 清單沒有變化，不更新文件")
+        set_output("added", "[]")
         return
     DOC_FILE.parent.mkdir(parents=True, exist_ok=True)
     DOC_FILE.write_text(canonical)
-    print(f"updated {DOC_FILE}")
+    # 這次新列入文件的 caller，之後要通知申請人已完成註冊
+    listed = documented_ids(current)
+    added = [{"id": c["id"], "owner": c["owner"]} for c in load_callers() if c["id"] not in listed]
+    set_output("added", json.dumps(added))
+    print(f"updated {DOC_FILE}; newly listed: {[c['id'] for c in added]}")
 
 
 def main() -> None:

@@ -8,43 +8,35 @@ Lambda 與腳本用 Python 3.12，infra 用 Terraform。
 
 ```mermaid
 flowchart TD
-    A(["申請人開 issue<br/>填寫 Caller ID 與用途"])
-    B["AI 處理註冊申請"]
-    C["開 PR，tag 值班人員 review"]
-    D["值班人員審核並 merge"]
-    E["通知值班人員<br/>聯絡申請人設定 key"]
-    F["部署"]
-    G["AI 更新已註冊 caller 文件"]
-    Z(["Caller 可以呼叫 API"])
-    R["在 issue 回覆拒絕原因"]
+    S1(["1. Caller 透過 GitHub Actions 註冊<br/>開 issue 填寫 Caller ID 與用途"])
+    S2["2. AI 讀取註冊清單<br/>發 PR 修改 config"]
+    S3["3. 讀取值班班表<br/>在 PR 通知值班人員 review"]
+    S4["4. 值班人員 review PR 並 merge<br/>自動部署"]
+    S5["5. AI 更新註冊文件<br/>並 @註冊的人通知已完成註冊"]
+    DONE(["Caller 可以呼叫 API"])
 
-    callers[("callers.json<br/>已註冊 caller 清單")]
-    oncall[("ON_CALL.md<br/>每週值班人員")]
-    doc[("CALLERS.md<br/>已註冊 caller 文件")]
+    callers[("callers.json<br/>註冊清單 / config")]
+    oncall[("ON_CALL.md<br/>值班班表")]
+    doc[("CALLERS.md<br/>註冊文件，含聯絡窗口")]
 
-    A --> B
-    callers -. 讀取 .-> B
-    B -- 申請不合規則 --> R
-    B -- 產出新的 callers.json --> C
-    oncall -. 讀取 .-> C
-    C --> D
-    D --> E
-    oncall -. 讀取 .-> E
-    D --> F
-    F --> Z
-    F --> G
-    callers -. 讀取 .-> G
-    G -- 產出 --> doc
+    S1 --> S2 --> S3 --> S4 --> S5 --> DONE
 
+    callers -. 讀取 .-> S2
+    S2 -. 產出新的 .-> callers
+    oncall -. 讀取 .-> S3
+    callers -. 讀取 .-> S5
+    S5 -. 產出 .-> doc
+
+    classDef step fill:#e3f2fd,stroke:#1e88e5,color:#0d47a1
     classDef ai fill:#ede7f6,stroke:#7e57c2,color:#311b92
-    classDef person fill:#e3f2fd,stroke:#1e88e5,color:#0d47a1
     classDef file fill:#f1f8e9,stroke:#7cb342,color:#33691e
-    class B,G ai
-    class A,D person
+    class S1,S3,S4 step
+    class S2,S5 ai
     class callers,oncall,doc file
 ```
 
-紫色是 AI 處理的步驟，藍色是人做的事，綠色是流程讀取或產出的文件。AI 的產出都會先經過腳本檢查才生效，細節見下方「AI 產出的驗證」。
+紫色是 AI 處理的步驟，藍色是其他步驟，綠色是流程讀取或產出的文件。
+註冊文件的「聯絡窗口」就是當初註冊的人。AI 的產出都會先經過腳本檢查才生效，不合規則的申請會在 issue 回覆原因；細節見下方「AI 產出的驗證」。
 
 已註冊完成（已部署到 `ALLOWED_CALLERS`）的 caller 清單見 [docs/CALLERS.md](docs/CALLERS.md)。
 
@@ -112,7 +104,7 @@ Lambda 的判斷順序：
 |---|---|
 | `callers/callers.json` | 已註冊的 caller 清單（不含 key），infra 的設定來源 |
 | `docs/CALLERS.md` | 已註冊完成的 caller 文件（由 AI 自動更新，請勿手動編輯） |
-| `docs/ON_CALL.md` | 每週值班人員（手動維護，週一開始；註冊 PR 的 reviewer 與 merge 後的通知對象） |
+| `docs/ON_CALL.md` | 每週值班人員（手動維護，週一開始；註冊 PR 的 reviewer） |
 | `src/caller_registry/handler.py` | Lambda：JWT 驗證與授權，從 SSM 讀 public key |
 | `src/caller_registry/registry.py` | callers.json 讀寫與驗證、public key 解析（共用） |
 | `scripts/register_caller.py` | 註冊流程：整理給 AI 的申請資料、驗證 AI 產出並寫入 callers.json |
@@ -125,7 +117,7 @@ Lambda 的判斷順序：
 | `infra/bootstrap/` | Terraform：state bucket、GitHub OIDC provider、deploy role、Lambda 讀 key 的 policy（管理員在本機執行） |
 | `.github/workflows/*.md` | gh aw workflow（frontmatter 設定 + 內文就是 prompt）：register-caller、update-callers-doc |
 | `.github/workflows/*.lock.yml` | `gh aw compile` 產生，Actions 實際執行的檔案，請勿手動編輯 |
-| `.github/workflows/*.yml` | 一般 workflow：CI、deploy、notify-on-call |
+| `.github/workflows/*.yml` | 一般 workflow：CI、deploy |
 
 ## Terraform 結構
 

@@ -113,3 +113,22 @@ def test_nfkc_normalized_output_is_accepted(env):
 
     env.apply(unicodedata.normalize("NFKC", expected()))
     assert env.doc_file.read_text() == expected()
+
+
+def test_newly_listed_callers_are_reported(env, tmp_path, monkeypatch):
+    out = tmp_path / "gh_output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    env.doc_file.parent.mkdir(parents=True)
+    env.doc_file.write_text(callers_doc.render([CALLERS[1]], "2026-01-01"))  # 只列了 svc-a
+    env.apply(expected())
+    added = json.loads(out.read_text().split("<<__EOF__\n")[1].split("\n__EOF__")[0])
+    assert added == [{"id": "svc-b", "owner": "bob"}]
+
+
+def test_no_change_reports_nothing_added(env, tmp_path, monkeypatch):
+    out = tmp_path / "gh_output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    env.doc_file.parent.mkdir(parents=True)
+    env.doc_file.write_text(expected())
+    env.apply(expected())
+    assert "added<<__EOF__\n[]\n__EOF__" in out.read_text()

@@ -1,5 +1,5 @@
 ---
-description: 部署成功後，由 AI 依 callers/callers.json 更新 docs/CALLERS.md，驗證通過後直接 commit 到 main。
+description: 部署成功後，由 AI 依 callers/callers.json 更新 docs/CALLERS.md，驗證通過後直接 commit 到 main，並通知新註冊的申請人。
 
 # 不開 PR：驗證腳本會逐行比對 callers.json，寫入的內容與直接用腳本產生的完全相同，
 # 而 callers.json 本身已經在註冊 PR 審核過。
@@ -48,6 +48,8 @@ safe-outputs:
       output: 已送出，接下來由驗證腳本比對後 commit。
       permissions:
         contents: write
+        issues: write
+        pull-requests: read
       inputs:
         doc:
           description: 完整的 docs/CALLERS.md Markdown 內容
@@ -63,6 +65,7 @@ safe-outputs:
             python-version: "3.12"
 
         - name: Validate AI output and write docs/CALLERS.md
+          id: doc
           run: |
             export DOC_DATE="$(TZ=Asia/Taipei date +%F)"
             python scripts/agent_output.py "$GH_AW_AGENT_OUTPUT" submit_callers_doc doc --out build/callers-doc-response.md
@@ -88,6 +91,31 @@ safe-outputs:
             done
             echo "push 失敗" >&2
             exit 1
+
+        - name: Notify registrants
+          # 文件已經列出的新 caller：在當初的註冊 issue @申請人，通知已完成註冊
+          if: steps.doc.outputs.added != '' && steps.doc.outputs.added != '[]'
+          env:
+            GH_TOKEN: ${{ github.token }}
+            ADDED: ${{ steps.doc.outputs.added }}
+          run: |
+            echo "$ADDED" | jq -c '.[]' | while read -r c; do
+              id="$(jq -r .id <<<"$c")"
+              owner="$(jq -r .owner <<<"$c")"
+              body="@${owner} caller \`${id}\` 已完成註冊並部署，已列在 [docs/CALLERS.md](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/main/docs/CALLERS.md)，聯絡窗口為 @${owner}。API 管理員會另外聯絡你設定 public key。"
+              issue="$(gh pr list --repo "$GITHUB_REPOSITORY" --state merged --head "caller/${id}" --json closingIssuesReferences \
+                --jq '[.[].closingIssuesReferences[].number][0] // empty')"
+              if [ -n "$issue" ]; then
+                gh issue comment "$issue" --repo "$GITHUB_REPOSITORY" --body "$body"
+              else
+                pr="$(gh pr list --repo "$GITHUB_REPOSITORY" --state merged --head "caller/${id}" --json number --jq '.[0].number // empty')"
+                if [ -n "$pr" ]; then
+                  gh pr comment "$pr" --repo "$GITHUB_REPOSITORY" --body "$body"
+                else
+                  echo "::warning::找不到 ${id} 的註冊 issue 或 PR，未通知 @${owner}"
+                fi
+              fi
+            done
 ---
 
 # 更新已註冊 caller 文件
@@ -114,7 +142,7 @@ safe-outputs:
 
 已註冊 caller 數：<callers 陣列的元素數量>
 
-| Caller ID | Owner | 說明 | 註冊日期 |
+| Caller ID | 聯絡窗口 | 說明 | 註冊日期 |
 |---|---|---|---|
 <每個 caller 一列>
 ```
@@ -122,7 +150,7 @@ safe-outputs:
 表格規則：
 - 每個 caller 一列，依 id 的字母順序排序，不能遺漏或新增。
 - Caller ID 欄：id 用反引號包起來，例如 `my-service`。
-- Owner 欄：owner 前面加 @，例如 @alice。
+- 聯絡窗口欄：owner 前面加 @，例如 @alice。
 - 說明欄：description 原文；把連續空白合併成一個空格；把 | 寫成 \|；description 是空字串時寫 —。
 - 註冊日期欄：registeredAt 原文；沒有值時寫 —。
 - 沒有任何 caller 時，表格只放一列：| — | — | 尚無已註冊的 caller | — |
