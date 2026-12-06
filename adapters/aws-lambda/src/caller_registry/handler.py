@@ -27,7 +27,8 @@ from typing import Any
 
 import jwt
 
-from caller_registry.keys import DEFAULT_CALLERS_FILE, InvalidPublicKey, load_callers, parse_public_key
+from caller_registry.allowlist import DEFAULT_CALLERS_FILE, load_callers
+from caller_registry.keys import InvalidPublicKey, parse_public_key
 
 LEEWAY_SECONDS = 30
 logger = logging.getLogger()

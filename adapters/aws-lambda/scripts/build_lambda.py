@@ -16,7 +16,7 @@ ZIP_PATH = ROOT / "build" / "lambda.zip"
 FIXED_DATE = (1980, 1, 1, 0, 0, 0)
 
 sys.path.insert(0, str(ADAPTER / "src"))
-from caller_registry.keys import check_lambda_limits, load_callers  # noqa: E402
+from caller_registry.allowlist import check_lambda_limits, load_callers  # noqa: E402
 
 errors = check_lambda_limits(load_callers())
 if errors:

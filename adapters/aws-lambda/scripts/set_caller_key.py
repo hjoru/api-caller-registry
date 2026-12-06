@@ -23,7 +23,8 @@ from pathlib import Path
 import boto3
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from caller_registry.keys import InvalidPublicKey, load_callers, normalize_public_key, parse_public_key
+from caller_registry.allowlist import load_callers
+from caller_registry.keys import InvalidPublicKey, normalize_public_key, parse_public_key
 
 
 def parameter_name(name: str, stage: str, caller_id: str) -> str:

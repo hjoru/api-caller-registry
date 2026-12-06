@@ -1,7 +1,8 @@
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
-from caller_registry.keys import InvalidPublicKey, check_lambda_limits, load_callers, parse_public_key
+from caller_registry.allowlist import check_lambda_limits, load_callers
+from caller_registry.keys import InvalidPublicKey, parse_public_key
 from conftest import public_pem
 
 
