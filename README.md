@@ -7,7 +7,7 @@ Lambda 與腳本用 Python 3.12，infra 用 Terraform。
 ## Flow
 
 ```mermaid
-flowchart TD
+flowchart LR
     S1(["1. Caller 透過 GitHub Actions 註冊<br/>開 issue 填寫 Caller ID 與用途"])
     S2["2. AI 讀取註冊清單<br/>發 PR 修改 config"]
     S3["3. 讀取值班班表<br/>在 PR 通知值班人員 review"]
