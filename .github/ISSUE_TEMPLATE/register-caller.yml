@@ -20,4 +20,4 @@ body:
     id: description
     attributes:
       label: Description
-      description: 用途說明、聯絡窗口（選填）
+      description: 用途說明（選填）。聯絡窗口會自動設為申請人本人。
