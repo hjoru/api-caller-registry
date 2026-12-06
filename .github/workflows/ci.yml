@@ -24,6 +24,11 @@ jobs:
 
   # adapter 自己的檢查（打包、Terraform 格式與語法），不連雲端
   adapter:
+    # adapter.yml 的 deploy job 宣告了 id-token: write，呼叫端必須給得起，否則 workflow 無法啟動。
+    # deploy: false 時 deploy job 不會執行；雲端的 deploy role 也只信任 production environment。
+    permissions:
+      contents: read
+      id-token: write
     uses: ./.github/workflows/adapter.yml
     with:
       deploy: false
