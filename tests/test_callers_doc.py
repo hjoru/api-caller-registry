@@ -91,3 +91,17 @@ def test_repo_doc_matches_callers_json():
     current = callers_doc.normalize(callers_doc.DOC_FILE.read_text())
     want = callers_doc.normalize(callers_doc.render(callers_doc.load_callers(), "x"))
     assert callers_doc.without_date(current) == callers_doc.without_date(want)
+
+
+def test_model_date_and_mention_wrapping_are_ignored(env):
+    """gh aw 會把 @mention 包成 `@name`；模型給的日期也不採用，寫入的一律是標準內容。"""
+    text = expected(date="1999-01-01").replace("@alice", "`@alice`")
+    env.apply(text)
+    assert env.doc_file.read_text() == expected()
+
+
+def test_prompt_matches_render_header():
+    """workflow 裡的 prompt 範例必須與 render() 的固定文字一致。"""
+    prompt = callers_doc.PROMPT_FILE.read_text()
+    for line in callers_doc.render([], TODAY).splitlines()[:4]:
+        assert line in prompt

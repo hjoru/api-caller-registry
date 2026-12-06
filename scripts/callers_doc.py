@@ -1,12 +1,13 @@
 """docs/CALLERS.md 的 AI（Gemini）更新流程輔助腳本（不需要第三方套件）。
 
-  prompt --out FILE   產生給 Gemini 的 prompt（內含 callers.json 與目前的文件）
+  prompt --out FILE   產生給 agent 讀取的資料（內含 callers.json 與目前的文件）
   apply RESPONSE      驗證模型產出的文件，正確才寫入 docs/CALLERS.md
 
-模型產出必須與 callers.json 推導出的內容完全一致（忽略空白與表格對齊差異），
+模型產出必須與 callers.json 推導出的內容完全一致（忽略空白、表格對齊與「最後更新」日期），
 否則失敗並印出差異。這可以擋下漏列、改字，以及 description 中的 prompt injection。
+通過後寫入的是腳本產生的標準內容，不是模型原文。
 
-環境變數 DOC_DATE（YYYY-MM-DD）為「最後更新」日期，兩個步驟要用同一個值。
+環境變數 DOC_DATE（YYYY-MM-DD）為「最後更新」日期。
 """
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CALLERS_FILE = ROOT / "callers" / "callers.json"
 DOC_FILE = ROOT / "docs" / "CALLERS.md"
-SYSTEM_PROMPT_FILE = ROOT / ".github" / "prompts" / "callers-doc-system.md"
+PROMPT_FILE = ROOT / ".github" / "workflows" / "update-callers-doc.md"
 DATE_PREFIX = "最後更新："
 
 
@@ -36,11 +37,11 @@ def cell(text: str) -> str:
 
 
 def render(callers: list[dict], doc_date: str) -> str:
-    """文件的標準答案。格式規則與 .github/prompts/callers-doc-system.md 一致。"""
+    """文件的標準答案。格式規則與 .github/workflows/update-callers-doc.md 的 prompt 一致。"""
     lines = [
         "# 已註冊的 API Caller",
         "",
-        "> 這份文件在每次部署成功後，由 GitHub Actions 呼叫 Gemini 依 `callers/callers.json` 更新，請勿手動編輯。",
+        "> 這份文件在每次部署成功後，由 GitHub Agentic Workflows 呼叫 Gemini 依 `callers/callers.json` 更新，請勿手動編輯。",
         "> 「已註冊」代表 caller id 已部署到 Lambda 的 `ALLOWED_CALLERS`；public key 是否已設定不在本文件範圍。",
         "",
         f"{DATE_PREFIX}{doc_date}",
@@ -66,6 +67,8 @@ def normalize(doc: str) -> list[str]:
     out = []
     for line in doc.splitlines():
         line = line.strip()
+        # gh aw 會把 agent 輸出中的 @mention 包成 `@name`，避免通知到人
+        line = re.sub(r"`(@[A-Za-z0-9-]+)`", r"\1", line)
         if line.startswith("|"):
             if re.fullmatch(r"\|(\s*:?-+:?\s*\|)+", line):
                 line = "|" + "---|" * (line.count("|") - 1)
@@ -94,14 +97,15 @@ def cmd_prompt(out: Path, doc_date: str) -> None:
         "<current_doc>\n"
         f"{current}"
         "</current_doc>\n\n"
-        "請依 system prompt 的規則輸出更新後的完整 docs/CALLERS.md。\n"
+        "請依規則用 submit_callers_doc 工具送出更新後的完整 docs/CALLERS.md。\n"
     )
     print(f"wrote {out}")
 
 
 def cmd_apply(response: Path, doc_date: str) -> None:
-    expected = normalize(render(load_callers(), doc_date))
-    actual = normalize(response.read_text())
+    canonical = render(load_callers(), doc_date)
+    expected = without_date(normalize(canonical))
+    actual = without_date(normalize(response.read_text()))
 
     if actual != expected:
         print("模型產出的文件與 callers.json 不一致，不寫入：", file=sys.stderr)
@@ -111,11 +115,11 @@ def cmd_apply(response: Path, doc_date: str) -> None:
         sys.exit(1)
 
     current = normalize(DOC_FILE.read_text()) if DOC_FILE.exists() else []
-    if without_date(current) == without_date(actual):
+    if without_date(current) == expected:
         print("caller 清單沒有變化，不更新文件")
         return
     DOC_FILE.parent.mkdir(parents=True, exist_ok=True)
-    DOC_FILE.write_text("\n".join(actual) + "\n")
+    DOC_FILE.write_text(canonical)
     print(f"updated {DOC_FILE}")
 
 
